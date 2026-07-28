@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-Hant">
+	<head>
+		<meta charset="UTF-8" />
+		<meta
+			name="viewport"
+			content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=0,viewport-fit=cover"
+		/>
+		<meta name="theme-color" content="#0d1117" />
+		<meta name="mobile-web-app-capable" content="yes" />
+		<title>domvirtualpad demo</title>
+		<link rel="stylesheet" href="./style.css" />
+	</head>
+	<body>
+		<header>
+			<h1>domvirtualpad</h1>
+			<label class="big"><input type="checkbox" id="pad-on" checked /> 顯示 VirtualGamepad</label>
+			<label class="big"><input type="checkbox" id="solo" /> 淨睇 pad（全螢幕試機）</label>
+			<label>Type <select id="preset"></select></label>
+			<label>整體大小 <input type="range" id="scale" min="0.4" max="1.6" step="0.05" /><output id="scale-o"></output></label>
+			<label>透明度 <input type="range" id="opacity" min="0.15" max="1" step="0.05" /><output id="opacity-o"></output></label>
+			<button id="reset" type="button">重設 layout</button>
+			<span id="fps"></span>
+		</header>
+
+		<main>
+			<div id="stage-wrap">
+				<div id="stage">
+					<p id="stage-hint">用手指 / 滑鼠拖呢個範圍</p>
+				</div>
+			</div>
+
+			<div id="panel">
+				<fieldset>
+					<legend>方向</legend>
+					<div class="radio-row"><span class="k">角度組合</span><span id="angle-radios"></span></div>
+					<div class="radio-row"><span class="k">方向盤模式</span><span id="float-radios"></span></div>
+					<label class="slider"
+						>有效半徑 (px)
+						<input type="range" id="stick-radius" min="40" max="220" step="1" /><output id="stick-radius-o"></output>
+					</label>
+					<label class="slider"
+						>中心無效 (×半徑)
+						<input type="range" id="stick-dead" min="0" max="0.5" step="0.01" /><output id="stick-dead-o"></output>
+					</label>
+					<label class="slider"
+						>拖出範圍 (×半徑)
+						<input type="range" id="stick-drag" min="1" max="2" step="0.05" /><output id="stick-drag-o"></output>
+					</label>
+					<label><input type="checkbox" id="dt-ud" /> 連按【上下】快速鍵</label>
+					<label><input type="checkbox" id="dt-lr" /> 連按【左右】快速鍵</label>
+					<label class="slider"
+						>快速鍵半徑 (px)
+						<input type="range" id="sc-radius" min="16" max="70" step="1" /><output id="sc-radius-o"></output>
+					</label>
+					<label class="slider"
+						>離圓周距離 (px)
+						<input type="range" id="sc-gap" min="0" max="120" step="1" /><output id="sc-gap-o"></output>
+					</label>
+					<p class="note">快速鍵一按落去就當已連按咗嗰個方向兩下（controlwrap 嘅 <code>double</code>）。只有 touch start 先算；方向盤拖緊時佢哋會消失。四粒共用同一個半徑同距離，位置由方向盤決定。</p>
+				</fieldset>
+
+				<fieldset>
+					<legend>畫面拖動</legend>
+					<label><input type="checkbox" id="touch-drag" /> 拖空白位置 → <code>touchmove</code> command</label>
+					<p class="note" id="touch-drag-note">
+						每 frame 出一條 <code>touchmove:dx,dy</code>（<code>Input.command</code>），拖幾多次 pointermove 都好，一
+						frame 只會有一條。方向盤設成「浮動」時會自動失效——嗰陣空白位置係方向盤要用嘅。
+					</p>
+				</fieldset>
+
+				<fieldset>
+					<legend>同按組合</legend>
+					<label class="slider"
+						>按住時放大 (×半徑)
+						<input type="range" id="combo-grow" min="1" max="1.6" step="0.02" /><output id="combo-grow-o"></output>
+					</label>
+					<label class="slider"
+						>伸入對方 (×對方半徑)
+						<input type="range" id="combo-reach" min="0" max="1" step="0.05" /><output id="combo-reach-o"></output>
+					</label>
+					<div id="combo-list"></div>
+					<p class="note">
+						唔使自己畫形狀：喺下面元件揀一個 button，剔邊幾粒可以同佢一齊按，按住時嘅有效範圍就會自動長出去咬住對方。改咗邊粒嘅位置，兩邊範圍都會即刻重畫。
+					</p>
+				</fieldset>
+
+				<fieldset>
+					<legend>元件</legend>
+					<div class="split">
+						<select id="elem-list" size="12"></select>
+						<div id="elem-form"></div>
+					</div>
+				</fieldset>
+
+				<fieldset>
+					<legend>Layout JSON</legend>
+					<textarea id="json" spellcheck="false" rows="6"></textarea>
+					<div class="btn-row">
+						<button id="json-dump" type="button">匯出目前 layout</button>
+						<button id="json-apply" type="button">套用</button>
+						<span id="json-msg"></span>
+					</div>
+				</fieldset>
+			</div>
+		</main>
+
+		<footer>
+			<section>
+				<h2>Input log <small>（有變先寫一行，同一 frame 合併）</small> <button id="log-clear" type="button">清除</button></h2>
+				<div id="log"></div>
+			</section>
+			<section>
+				<h2>Live status</h2>
+				<div id="status"></div>
+			</section>
+		</footer>
+
+		<button id="solo-exit" type="button" hidden>✕ 返回</button>
+
+		<script type="module" src="./main.ts"></script>
+	</body>
+</html>
