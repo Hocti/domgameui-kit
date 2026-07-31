@@ -93,13 +93,13 @@ function tick(): void {
 	frame++;
 
 	const ips = cw.update();
-	const ip: Input | undefined = ips[InputSource.player][ControllerId.VIRTUAL_1];
+	const ip: Input | undefined = ips[InputSource.player][ControllerId.VIRTUAL];
 	logger.frame(frame, ip, notes.splice(0));
 
 	fpsFrames++;
 	const now = performance.now();
 	if (now - fpsMark >= 500) {
-		fpsEl.textContent = `frame ${frame} · ${Math.round((fpsFrames * 1000) / (now - fpsMark))} fps · virtual pad #${ControllerId.VIRTUAL_1}`;
+		fpsEl.textContent = `frame ${frame} · ${Math.round((fpsFrames * 1000) / (now - fpsMark))} fps · virtual pad #${ControllerId.VIRTUAL}`;
 		fpsMark = now;
 		fpsFrames = 0;
 	}
