@@ -1,0 +1,210 @@
+// Voice chat, as one object the panel can ask questions of.
+//
+// Three switches decide whether a sound is made, and they are deliberately not the same switch:
+//
+//   · **the host's global switch** ({@link setAllowed}) — a room that has to be quiet is quiet,
+//     whatever anybody has chosen for themselves. It stops capture *and* playback, so turning it
+//     off does not leave four people talking into a void;
+//   · **your own microphone** ({@link setMic}) — off until you ask for it, every session. A game
+//     that remembered "on" would eventually put somebody live in a room they did not expect;
+//   · **each peer's mute** ({@link setPeerMuted}) — yours alone, about one person, and it does not
+//     stop them being heard by anyone else.
+//
+// Nothing is retransmitted and nothing is buffered against loss: `send` is the unreliable lane and
+// a lost 40 ms of speech is a lost 40 ms of speech. See voice/playback.ts for why catching up is
+// worse than the gap.
+//
+// Everything here is independent of *how* audio is captured and coded — that is the
+// {@link VoiceBackend}, and swapping it (a Steam-native one, say) changes nothing in this file.
+
+import type { VoiceTransport } from '../types';
+import type { VoiceBackend } from './backend';
+import { WebCodecsVoiceBackend } from './webcodecs';
+import { decodeVoicePacket, encodeVoicePacket, seqNewer } from './packet';
+import { rms } from './capture';
+import { VoicePlayback } from './playback';
+
+/** Frames per datagram — see voice/packet.ts on why this is not one. */
+const FRAMES_PER_PACKET = 2;
+
+/** Why the microphone is not on, in a form the panel turns into a sentence. */
+export type MicFault = 'unsupported' | 'denied' | 'nodevice' | 'failed';
+
+export class VoiceChat {
+	private readonly playback = new VoicePlayback();
+	private readonly lastSeq = new Map<string, number>();
+	private readonly backend: VoiceBackend;
+	private readonly offPacket: () => void;
+
+	private pending: Uint8Array[] = [];
+	private seq = 0;
+	private _mic = false;
+	private _allowed = true;
+	private _fault: MicFault | null = null;
+	private starting = false;
+	private readonly listeners = new Set<() => void>();
+
+	constructor(
+		private readonly transport: VoiceTransport,
+		backend?: VoiceBackend
+	) {
+		this.backend = backend ?? new WebCodecsVoiceBackend();
+		this.offPacket = transport.onPacket((from, data) => this.onPacket(from, data));
+	}
+
+	/** True when this build can do voice at all. False leaves every control locked, with a reason. */
+	get supported(): boolean {
+		return this.backend.supported;
+	}
+
+	get micOn(): boolean {
+		return this._mic;
+	}
+
+	/** Non-null when the last attempt to open the microphone failed. Cleared by a successful one. */
+	get fault(): MicFault | null {
+		return this._fault;
+	}
+
+	/** Your own input level, 0…1 — the badge's animation, and proof to you that it is working. */
+	get level(): number {
+		return this._mic ? this.backend.level : 0;
+	}
+
+	get allowed(): boolean {
+		return this._allowed;
+	}
+
+	/** Somebody changed: mic state, a fault, a mute. Not called per audio frame. */
+	onChange(cb: () => void): () => void {
+		this.listeners.add(cb);
+		return () => this.listeners.delete(cb);
+	}
+
+	private emit(): void {
+		for (const cb of this.listeners) cb();
+	}
+
+	/**
+	 * Turn the microphone on or off. The first `true` of the session is what raises the browser's
+	 * permission prompt — see voice/capture.ts on why it is not asked for any earlier.
+	 *
+	 * Awaiting is optional: the panel does not, because the answer may be a dialog the player
+	 * leaves open, and a UI frozen behind it is worse than a button that turns green late.
+	 */
+	async setMic(on: boolean): Promise<void> {
+		if (on && !this.supported) return this.fail('unsupported');
+		if (on === this._mic && !this.starting) return;
+		if (!on) {
+			this._mic = false;
+			this.backend.stopMic();
+			this.pending = [];
+			this.emit();
+			return;
+		}
+		if (!this._allowed) return; // the host has the room muted; nothing to turn on
+
+		this.starting = true;
+		try {
+			await this.backend.startMic((frame) => this.onEncoded(frame));
+			this._mic = true;
+			this._fault = null;
+		} catch (err) {
+			this.fail(faultOf(err));
+		} finally {
+			this.starting = false;
+			this.emit();
+		}
+	}
+
+	toggleMic(): void {
+		void this.setMic(!this._mic);
+	}
+
+	/**
+	 * The host's global switch, as replicated. Turning it off closes the microphone as well as
+	 * silencing everyone — the alternative is a player whose mic reads "on" and who is being heard
+	 * by nobody, which is the one state a voice UI must never show.
+	 */
+	setAllowed(on: boolean): void {
+		if (this._allowed === on) return;
+		this._allowed = on;
+		if (!on && this._mic) void this.setMic(false);
+		this.emit();
+	}
+
+	setPeerMuted(id: string, muted: boolean): void {
+		this.playback.setMuted(id, muted);
+		this.emit();
+	}
+
+	isPeerMuted(id: string): boolean {
+		return this.playback.isMuted(id);
+	}
+
+	togglePeerMuted(id: string): void {
+		this.setPeerMuted(id, !this.isPeerMuted(id));
+	}
+
+	speaking(id: string): boolean {
+		return this._allowed && this.playback.speaking(id);
+	}
+
+	/** Called when a peer leaves, so their decoder and scheduling cursor go with them. */
+	forget(id: string): void {
+		this.backend.forget(id);
+		this.lastSeq.delete(id);
+		this.playback.forget(id);
+	}
+
+	dispose(): void {
+		this.offPacket();
+		this._mic = false;
+		this.backend.dispose();
+		this.playback.dispose();
+		this.listeners.clear();
+	}
+
+	//capture side===================================================================
+
+	private onEncoded(frame: Uint8Array): void {
+		this.pending.push(frame);
+		if (this.pending.length < FRAMES_PER_PACKET) return;
+		const packet = encodeVoicePacket(this.seq, this.pending, this.transport.maxBytes);
+		this.pending = [];
+		if (!packet) return;
+		this.seq = (this.seq + 1) & 0xffff;
+		this.transport.send('all', packet);
+	}
+
+	//receive side===================================================================
+
+	private onPacket(from: string, data: Uint8Array): void {
+		if (!this._allowed || from === this.transport.selfId) return;
+		const packet = decodeVoicePacket(data);
+		if (!packet) return;
+		// A packet older than one already played cannot be inserted into a decoded stream, and
+		// there is nothing useful to do with it — see voice/packet.ts.
+		const last = this.lastSeq.get(from);
+		if (last !== undefined && !seqNewer(packet.seq, last)) return;
+		this.lastSeq.set(from, packet.seq);
+
+		for (const frame of packet.frames) {
+			this.backend.decode(from, frame, (pcm, rate) => this.playback.push(from, pcm, rate, rms(pcm)));
+		}
+	}
+
+	private fail(fault: MicFault): void {
+		this._mic = false;
+		this._fault = fault;
+		this.emit();
+	}
+}
+
+/** `getUserMedia`'s refusals, which are three different things to tell a player, not one. */
+function faultOf(err: unknown): MicFault {
+	const name = (err as { name?: string } | null)?.name ?? '';
+	if (name === 'NotAllowedError' || name === 'SecurityError') return 'denied';
+	if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'nodevice';
+	return 'failed';
+}

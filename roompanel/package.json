@@ -1,0 +1,60 @@
+{
+	"name": "roompanel",
+	"version": "0.1.0",
+	"description": "In-game room panel for domgameui: who is here, ping and route, host controls, and peer-to-peer voice chat",
+	"type": "module",
+	"module": "./dist/roompanel.mjs",
+	"types": "./dist/types/index.d.ts",
+	"unpkg": "./dist/roompanel.iife.js",
+	"exports": {
+		".": {
+			"types": "./dist/types/index.d.ts",
+			"development": "./src/index.ts",
+			"import": {
+				"development": "./src/index.ts",
+				"default": "./dist/roompanel.mjs"
+			}
+		}
+	},
+	"scripts": {
+		"build": "vite build && tsc -p tsconfig.build.json",
+		"test": "vitest run --passWithNoTests",
+		"typecheck": "tsc --noEmit -p tsconfig.json",
+		"clean": "rm -rf dist .turbo"
+	},
+	"keywords": [
+		"multiplayer",
+		"lobby",
+		"voice-chat",
+		"webrtc",
+		"opus",
+		"gamepad",
+		"dom",
+		"ui"
+	],
+	"author": "hocti",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/Hocti/roompanel/"
+	},
+	"readme": "README.md",
+	"files": [
+		"./dist/",
+		"LICENSE",
+		"package.json",
+		"README.md"
+	],
+	"dependencies": {
+		"controlwrap": "workspace:^",
+		"domgameui": "workspace:^",
+		"lit-html": "^3.3.2"
+	},
+	"devDependencies": {
+		"@mono/configs": "workspace:*",
+		"happy-dom": "^20.11.1",
+		"typescript": "latest",
+		"vite": "8.1.5",
+		"vitest": "^4.1.10"
+	}
+}
