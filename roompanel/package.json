@@ -54,7 +54,7 @@
 		"@mono/configs": "workspace:*",
 		"happy-dom": "^20.11.1",
 		"typescript": "latest",
-		"vite": "8.1.5",
+		"vite": "latest",
 		"vitest": "^4.1.10"
 	}
 }
