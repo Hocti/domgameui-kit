@@ -42,6 +42,8 @@ export class VoiceChat {
 	private _allowed = true;
 	private _fault: MicFault | null = null;
 	private starting = false;
+	/** Bumped by every stop, so a start that resolves after one can tell it was overtaken. */
+	private micGeneration = 0;
 	private readonly listeners = new Set<() => void>();
 
 	constructor(
@@ -96,6 +98,7 @@ export class VoiceChat {
 		if (on && !this.supported) return this.fail('unsupported');
 		if (on === this._mic && !this.starting) return;
 		if (!on) {
+			this.micGeneration++; // overtakes a start still in flight — see below
 			this._mic = false;
 			this.backend.stopMic();
 			this.pending = [];
@@ -103,14 +106,22 @@ export class VoiceChat {
 			return;
 		}
 		if (!this._allowed) return; // the host has the room muted; nothing to turn on
+		// A second press while the permission prompt is still open: the first start is already on
+		// its way. Starting another would open a second capture the stop path never sees.
+		if (this.starting) return;
 
 		this.starting = true;
+		const mine = this.micGeneration;
 		try {
 			await this.backend.startMic((frame) => this.onEncoded(frame));
+			// Turned off (by the player, or by the host muting the room) while the start was in
+			// flight. That stop already tore the capture down; claiming the mic is on would show a
+			// live badge over a microphone nobody is reading.
+			if (mine !== this.micGeneration) return;
 			this._mic = true;
 			this._fault = null;
 		} catch (err) {
-			this.fail(faultOf(err));
+			if (mine === this.micGeneration) this.fail(faultOf(err));
 		} finally {
 			this.starting = false;
 			this.emit();
@@ -129,7 +140,7 @@ export class VoiceChat {
 	setAllowed(on: boolean): void {
 		if (this._allowed === on) return;
 		this._allowed = on;
-		if (!on && this._mic) void this.setMic(false);
+		if (!on && (this._mic || this.starting)) void this.setMic(false);
 		this.emit();
 	}
 

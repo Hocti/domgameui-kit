@@ -41,9 +41,10 @@ export class WebCodecsVoiceBackend implements VoiceBackend {
 			await this.capture.start();
 		} catch (err) {
 			// The encoder is only useful with something feeding it; leaving it configured after a
-			// refused microphone means the next attempt inherits a codec in an unknown state.
-			this.encoder.stop();
-			this.onFrame = undefined;
+			// refused microphone means the next attempt inherits a codec in an unknown state. The
+			// capture goes too: it may have got as far as an open stream and an AudioContext before
+			// failing (a worklet module that will not load), and that stream is a live microphone.
+			this.stopMic();
 			throw err;
 		}
 	}
