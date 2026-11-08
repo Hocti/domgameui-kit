@@ -254,7 +254,7 @@ export const PRESETS: Record<string, PadLayout> = {
 		],
 	},
 
-	/** a horizontal-only pad: pong paddles, side-scrolling menus, anything one-axis */
+	/** a horizontal-only pad: paddle games, side-scrolling menus, anything one-axis */
 	sidescroll: {
 		name: 'sidescroll',
 		padIndex: 0,
