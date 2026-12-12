@@ -64,6 +64,13 @@ export class VirtualPad extends DguElement {
 	static readonly tag = 'dvp-virtual-pad';
 
 	private vm = VirtualGamepadMaster.getInstance();
+	/**
+	 * The pad index this element itself brought into being, if it did. An application that
+	 * connected the pad for its own reasons (a touch player's controller, claimed before any pad is
+	 * on screen) keeps it when this element goes; one this element made goes with it, or it would
+	 * stay behind as a controller nobody can press.
+	 */
+	private ownedPad: number | undefined;
 	private layout: PadLayout = clonePadLayout(PRESETS.action);
 	private viewport: { w: number; h: number } = { w: 0, h: 0 };
 	private ro: ResizeObserver | undefined;
@@ -93,7 +100,7 @@ export class VirtualPad extends DguElement {
 			this.requestUpdate();
 		});
 		this.ro.observe(this);
-		this.vm.connect(this.layout.padIndex);
+		this.claimPad(this.layout.padIndex);
 		// the pad applies its own dead zone, so the master must not apply a second one
 		this.vm.analogThreshold = 0;
 		this.addEventListener('pointerdown', this.onDown);
@@ -111,7 +118,19 @@ export class VirtualPad extends DguElement {
 		this.removeEventListener('pointerup', this.onUp);
 		this.removeEventListener('pointercancel', this.onUp);
 		this.releaseAll();
+		this.releasePad();
 		super.disconnectedCallback();
+	}
+
+	private claimPad(index: number): void {
+		if (this.ownedPad !== undefined && this.ownedPad !== index) this.releasePad();
+		if (this.vm.connect(index)) this.ownedPad = index;
+	}
+
+	private releasePad(): void {
+		if (this.ownedPad === undefined) return;
+		this.vm.disconnect(this.ownedPad);
+		this.ownedPad = undefined;
 	}
 
 	show(): void {
@@ -134,7 +153,7 @@ export class VirtualPad extends DguElement {
 	setLayout(layout: PadLayout): void {
 		this.releaseAll();
 		this.layout = layout;
-		this.vm.connect(layout.padIndex);
+		if (this.isConnected) this.claimPad(layout.padIndex);
 		this.requestUpdate();
 	}
 
@@ -506,9 +525,7 @@ export class VirtualPad extends DguElement {
 
 	protected render(): TemplateResult {
 		const { w, h } = this.viewport;
-		const body = this.layout.widgets
-			.filter((x) => x.visible && !this.hiddenNow(x))
-			.map((x) => this.drawWidget(x));
+		const body = this.layout.widgets.filter((x) => x.visible && !this.hiddenNow(x)).map((x) => this.drawWidget(x));
 		return html`<svg
 			viewBox="0 0 ${w} ${h}"
 			width="${w}"

@@ -14,24 +14,44 @@
 
 import { VOICE_FRAME_SAMPLES, VOICE_SAMPLE_RATE } from './codec';
 
-const WORKLET_SOURCE = `
+/**
+ * Frames the microphone into fixed-size blocks **at the voice rate, whatever rate the context
+ * runs at**. The context is left at the device's own rate (see {@link MicCapture.start}), so a
+ * 44.1 kHz interface arrives here as 44.1 kHz and is brought to the voice rate by linear
+ * interpolation — plenty for speech that is about to be Opus at 24 kbit/s. At a matching rate the
+ * interpolation is the identity, one sample late.
+ *
+ * `sampleRate` is the worklet scope's own global: the rate of the context it is running in.
+ *
+ * @internal Exported for the test that runs it outside an audio thread.
+ */
+export const WORKLET_SOURCE = `
 class RpMicProcessor extends AudioWorkletProcessor {
 	constructor(options) {
 		super();
 		this.size = options.processorOptions.frameSize;
+		this.step = sampleRate / options.processorOptions.frameRate;
 		this.buf = new Float32Array(this.size);
 		this.at = 0;
+		this.pos = 0;
+		this.prev = 0;
 	}
 	process(inputs) {
 		const ch = inputs[0] && inputs[0][0];
 		if (!ch) return true;
-		for (let i = 0; i < ch.length; i++) {
-			this.buf[this.at++] = ch[i];
+		let pos = this.pos;
+		while (pos < ch.length) {
+			const i = Math.floor(pos);
+			const before = i === 0 ? this.prev : ch[i - 1];
+			this.buf[this.at++] = before + (ch[i] - before) * (pos - i);
 			if (this.at === this.size) {
 				this.port.postMessage(this.buf.slice());
 				this.at = 0;
 			}
+			pos += this.step;
 		}
+		this.pos = pos - ch.length;
+		this.prev = ch[ch.length - 1];
 		return true;
 	}
 }
@@ -83,14 +103,17 @@ export class MicCapture {
 			return;
 		}
 		this.stream = stream;
-		this.ctx = new AudioContext({ sampleRate: VOICE_SAMPLE_RATE });
+		// At the device's own rate, not the voice rate: a context forced to one rate cannot take a
+		// microphone running at another in every engine, and the one that can resamples it unseen.
+		// The worklet brings whatever arrives to the voice rate.
+		this.ctx = new AudioContext();
 		this.moduleUrl = URL.createObjectURL(new Blob([WORKLET_SOURCE], { type: 'text/javascript' }));
 		await this.ctx.audioWorklet.addModule(this.moduleUrl);
 		if (mine !== this.generation) return; // the stop that overtook us already tore it down
 		this.node = new AudioWorkletNode(this.ctx, 'rp-mic', {
 			numberOfInputs: 1,
 			numberOfOutputs: 0,
-			processorOptions: { frameSize: VOICE_FRAME_SAMPLES },
+			processorOptions: { frameSize: VOICE_FRAME_SAMPLES, frameRate: VOICE_SAMPLE_RATE },
 		});
 		this.node.port.onmessage = (ev: MessageEvent) => this.onFrame(ev.data as Float32Array);
 		this.source = this.ctx.createMediaStreamSource(this.stream);

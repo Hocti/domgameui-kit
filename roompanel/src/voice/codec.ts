@@ -6,9 +6,8 @@
 // constructor is reached through `globalThis`, so a browser without them is a feature check
 // ({@link voiceCodecSupported}) rather than a module that throws on import.
 //
-// 48 kHz mono throughout. It is Opus's native rate, it is what every browser's capture graph runs
-// at anyway, and resampling a voice stream twice to save nothing is how a chat ends up sounding
-// like a telephone.
+// 48 kHz mono on the wire and through the codec: it is Opus's native rate. A microphone that runs
+// at another rate is brought to it once, in the capture worklet (voice/capture.ts).
 
 export const VOICE_SAMPLE_RATE = 48_000;
 export const VOICE_CHANNELS = 1;
@@ -16,6 +15,10 @@ export const VOICE_CHANNELS = 1;
 export const VOICE_FRAME_SAMPLES = 960;
 /** Speech at this rate is transparent enough that nobody asks for more, and it is ~60 bytes/frame. */
 export const VOICE_BITRATE = 24_000;
+/** How long a peer's voice stays silent after its decoder errors, per failure in a row. */
+export const DECODER_RETRY_MS = 500;
+/** Failures in a row, with no frame decoded between them, after which that voice is given up on. */
+export const DECODER_MAX_STRIKES = 5;
 
 type CodecState = 'unconfigured' | 'configured' | 'closed';
 
@@ -139,7 +142,10 @@ export class OpusEncoder {
 export class OpusDecoder {
 	private dec: DecoderLike | undefined;
 	private timestamp = 0;
-	private failed = false;
+	/** Errors since the last frame that decoded. */
+	private strikes = 0;
+	/** No new decoder before this (`performance.now()`), so a bad stream is not retried per frame. */
+	private retryAt = 0;
 
 	constructor(
 		private readonly onPcm: (pcm: Float32Array) => void,
@@ -147,20 +153,25 @@ export class OpusDecoder {
 	) {}
 
 	private ensure(): DecoderLike | undefined {
-		if (this.failed) return undefined;
 		if (this.dec?.state === 'configured') return this.dec;
+		if (this.strikes >= DECODER_MAX_STRIKES || performance.now() < this.retryAt) return undefined;
 		const Dec = g.AudioDecoder!;
 		this.dec = new Dec({
 			output: (data) => {
 				const pcm = new Float32Array(data.numberOfFrames);
 				data.copyTo(pcm, { planeIndex: 0, format: 'f32-planar' });
 				data.close();
+				this.strikes = 0;
 				this.onPcm(pcm);
 			},
 			error: (err) => {
-				// A peer whose stream has gone bad is silenced, not retried in a loop: the frames
-				// still arriving are all from the same broken stream and would each throw again.
-				this.failed = true;
+				// An errored decoder is closed for good, but every Opus frame decodes on its own, so
+				// one corrupt datagram is no reason to lose that voice for the session. A new decoder
+				// is built after a pause that grows with each failure; a stream that fails that many
+				// times running without one good frame is broken at the source, and is left silent.
+				this.dec = undefined;
+				this.strikes++;
+				this.retryAt = performance.now() + DECODER_RETRY_MS * this.strikes;
 				this.onError?.(err);
 			},
 		});
