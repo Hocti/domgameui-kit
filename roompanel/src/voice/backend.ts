@@ -21,7 +21,7 @@ export type PcmSink = (pcm: Float32Array, sampleRate: number) => void;
 export interface VoiceBackend {
 	/** False where this machine cannot do voice with this backend at all — no codec, no API. */
 	readonly supported: boolean;
-	/** This machine's own input level, 0…1. Read every frame by the badge; must be cheap. */
+	/** This machine's own input level, 0…1. Read every frame by the badge and the panel; must be cheap. */
 	readonly level: number;
 
 	/**

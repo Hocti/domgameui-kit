@@ -9,6 +9,8 @@
 // Emoji rather than an icon font: it has to render in a library that ships no assets, in a game
 // whose fonts it has never seen.
 
+import { loudness } from './voice/capture';
+
 const MIC_ON = '🎤';
 const MIC_OFF = '🔇';
 
@@ -40,9 +42,7 @@ export class MicBadge extends HTMLElement {
 			this.icon.textContent = on ? MIC_ON : MIC_OFF;
 			this.lastOn = on;
 		}
-		// Square-rooted because loudness is not linear in amplitude, and a bar that only twitches
-		// when somebody shouts is not telling them their microphone works.
-		const shown = on ? Math.min(1, Math.sqrt(level) * 2.2) : 0;
+		const shown = on ? loudness(level) : 0;
 		if (this.bar) this.bar.style.transform = `scaleX(${shown.toFixed(3)})`;
 	}
 }

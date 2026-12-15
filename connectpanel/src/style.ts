@@ -2,7 +2,7 @@ const ID = 'connectpanel-style';
 
 /** Layout displays are `!important`: domgameui's `register()` adopts a later `display:inherit` for every tag. */
 export const CSS = `
-cp-details,cp-manual,cp-host-invite,cp-guest-invite{display:flex!important}
+cp-details,cp-manual,cp-host-invite,cp-guest-invite,cp-join-code{display:flex!important}
 cp-list,cp-row{display:flex!important}
 cp-btn{display:block!important}
 cp-field{display:block!important}
@@ -17,7 +17,7 @@ cp-field{display:block!important}
 	--cp-bad: #fca5a5;
 }
 
-cp-details,cp-manual,cp-host-invite,cp-guest-invite{
+cp-details,cp-manual,cp-host-invite,cp-guest-invite,cp-join-code{
 	position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
 	width:min(94%,46rem); max-height:94%; overflow-y:auto; flex-direction:column; gap:1rem;
 	padding:1.75rem 2rem; border-radius:1rem; box-sizing:border-box;
@@ -42,6 +42,8 @@ cp-host-invite[data-qr='true']{width:min(96%,64rem)}
 	background:rgba(0,0,0,.45); border:1px solid var(--cp-border);
 	font-family:ui-monospace,monospace; font-size:.8rem; line-height:1.35; overflow-wrap:anywhere;
 }
+
+.cp-pasted{height:4.6rem; box-sizing:border-box; border-style:dashed}
 
 cp-list{flex-direction:column; gap:.6rem}
 cp-row{gap:.6rem}

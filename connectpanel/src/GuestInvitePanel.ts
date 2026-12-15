@@ -1,11 +1,11 @@
 import { register, html } from 'domgameui';
-import { ConnectPanelBase } from './ConnectPanelBase';
+import { PastePanelBase } from './PastePanelBase';
 import { copyText, shareButton } from './send';
 import type { GuestInvitePort } from './types';
 import './controls';
 
 /** The guest's side: an invite in, a reply out, then waiting for the host to use it. */
-export class GuestInvitePanel extends ConnectPanelBase {
+export class GuestInvitePanel extends PastePanelBase {
 	static readonly tag = 'cp-guest-invite';
 
 	declare port: GuestInvitePort;
@@ -14,7 +14,6 @@ export class GuestInvitePanel extends ConnectPanelBase {
 
 	private busy = false;
 	private reply: { code: string; hostName: string } | null = null;
-	private status = '';
 	private over = false;
 
 	connectedCallback(): void {
@@ -30,72 +29,49 @@ export class GuestInvitePanel extends ConnectPanelBase {
 		return super.close();
 	}
 
-	private answer = async (text: string): Promise<void> => {
-		if (!text || this.busy) return;
+	protected get pasting(): boolean {
+		return !this.busy;
+	}
+
+	protected fits(text: string): boolean {
+		return this.port.fits(text);
+	}
+
+	protected take(text: string): void {
+		void this.answer(text);
+	}
+
+	private async answer(text: string): Promise<void> {
 		this.busy = true;
-		this.status = this.t('Preparing your reply…');
-		this.requestUpdate();
+		this.say(this.t('Preparing your reply…'));
 		try {
 			const { code, hostName, joined } = await this.port.answer(text);
 			this.reply = { code, hostName };
-			this.status = '';
-			this.requestUpdate();
+			this.say('');
 			await joined;
 		} catch (err) {
 			if (this.over) return;
 			this.busy = false;
 			this.reply = null;
-			this.status = '';
-			this.requestUpdate();
+			this.say('');
 			this.port.failed(err);
 			return;
 		}
 		this.over = true;
 		await this.close();
 		this.port.joined();
-	};
-
-	private paste = async (): Promise<void> => {
-		const text = await navigator.clipboard.readText().catch(() => '');
-		if (!text) {
-			this.status = this.t('Could not read the clipboard. Paste into the box instead.');
-			this.requestUpdate();
-			return;
-		}
-		this.setField('invite', text.trim());
-		await this.answer(text);
-	};
+	}
 
 	private copy = async (text: string): Promise<void> => {
-		this.status = (await copyText(text))
-			? this.t('Copied. Send it back to whoever invited you.')
-			: this.t('Could not copy. Select the text and copy it yourself.');
-		this.requestUpdate();
+		if (await copyText(text)) this.say(this.t('Copied. Send it back to whoever invited you.'), 'good');
+		else this.say(this.t('Could not copy. Select the text and copy it yourself.'), 'bad');
 	};
 
 	private renderAsk() {
 		const t = this.t;
 		return html`<cp-list>
-			<div class="cp-step">${t('Paste the invite link or code')}</div>
-			<cp-field
-				name="invite"
-				maxlength="4000"
-				placeholder=${t('Invite link or code')}
-				?lock=${this.busy}
-				@input=${() => this.requestUpdate()}
-			></cp-field>
-			<cp-row .loopCursor=${false}>
-				<cp-btn name="paste" ?lock=${this.busy} @callback=${() => void this.paste()}
-					>${t('Paste and go on')}</cp-btn
-				>
-				<cp-btn
-					name="next"
-					?lock=${this.busy || !this.field('invite')}
-					@callback=${() => void this.answer(this.field('invite'))}
-					>${t('Go on')}</cp-btn
-				>
-			</cp-row>
-			<div class="cp-status">${this.status}</div>
+			<div class="cp-step">${t('Copy the invite link or code, then paste it here')}</div>
+			${this.renderPaste(t('Paste and go on'))} ${this.renderStatus()}
 			<cp-btn name="cancel" @callback=${() => void this.close()}>${t('Cancel')}</cp-btn>
 		</cp-list>`;
 	}
@@ -109,7 +85,7 @@ export class GuestInvitePanel extends ConnectPanelBase {
 				<cp-btn name="copy" @callback=${() => void this.copy(code)}>${t('Copy reply code')}</cp-btn>
 				${shareButton(t('Share'), code)}
 			</cp-row>
-			<div class="cp-status good">${this.status}</div>
+			${this.renderStatus()}
 			<div class="cp-step"><b>2</b>${t('Wait here. You go in as soon as they paste it.')}</div>
 			<div class="cp-note">
 				${t('Keep this page open. If nothing happens 30 seconds after they paste it, your networks block a direct connection: set a TURN server in Connection details, then ask for a new invite.')}

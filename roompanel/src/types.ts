@@ -12,14 +12,8 @@
 
 import type { VoiceBackend } from './voice/backend';
 
-/**
- * How a peer's fast traffic is physically arriving.
- *
- * `'unknown'` is the honest and *common* answer — Steam does not expose it, a plain relay has
- * nothing to tell — and is drawn as an empty cell rather than the word, because a blank reads as
- * "not applicable" while "unknown" reads as "something is wrong".
- */
-export type PeerRoute = 'direct' | 'relay' | 'connecting' | 'unknown';
+/** Why somebody is not in the room any more: their own doing, their network's, or the host's. */
+export type Departure = 'left' | 'timeout' | 'kicked';
 
 /** One person at a machine's controllers. */
 export type RoomPlayer = {
@@ -36,7 +30,10 @@ export type RoomMember = {
 	isHost: boolean;
 	/** Round trip in ms. Undefined where there is nothing to measure yet, or for yourself. */
 	pingMs?: number;
-	route?: PeerRoute;
+	/** Reached through a TURN server. Marked, because it is what a high ping is made of; the ordinary ways are not. */
+	turn?: boolean;
+	/** Out of contact, with their place kept: drawn instead of a ping. */
+	reconnecting?: boolean;
 	/**
 	 * Who plays at that machine — one machine may seat several. An empty list is a machine that
 	 * watches. Omit where the question has no answer yet.
@@ -98,6 +95,8 @@ export interface RoomPort {
 	selfId(): string | null;
 	isHost(): boolean;
 	members(): readonly RoomMember[];
+	/** Why this peer, who has just gone, went. Omit where the transport cannot say: they left. */
+	departure?(id: string): Departure | undefined;
 	powers(): RoomPowers;
 
 	/**

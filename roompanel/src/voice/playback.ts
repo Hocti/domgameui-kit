@@ -15,17 +15,16 @@
 const JITTER_S = 0.06;
 /** Past this far out of step, the cursor is wrong rather than late — start again from now. */
 const RESYNC_S = 0.4;
-/** Above this RMS a peer counts as talking. Low enough for a quiet speaker, above room noise. */
-const SPEAKING_RMS = 0.02;
-/** How long the talking dot stays lit after the last loud frame, so it does not flicker per word. */
-const SPEAKING_HOLD_MS = 350;
+/** A voice not heard for this long is silent. Longer than the gap between two packets. */
+const HEARD_MS = 150;
 
 type Peer = {
 	gain: GainNode;
 	/** Where the next frame is scheduled, in AudioContext time. */
 	cursor: number;
 	muted: boolean;
-	lastLoudAt: number;
+	level: number;
+	heardAt: number;
 };
 
 export class VoicePlayback {
@@ -54,7 +53,7 @@ export class VoicePlayback {
 		if (!p) {
 			const gain = ctx.createGain();
 			gain.connect(ctx.destination);
-			p = { gain, cursor: 0, muted: this.muted.has(id), lastLoudAt: 0 };
+			p = { gain, cursor: 0, muted: this.muted.has(id), level: 0, heardAt: 0 };
 			gain.gain.value = p.muted ? 0 : 1;
 			this.peers.set(id, p);
 		}
@@ -65,7 +64,8 @@ export class VoicePlayback {
 	push(id: string, pcm: Float32Array, sampleRate: number, level: number): void {
 		const ctx = this.context();
 		const p = this.peer(id);
-		if (level > SPEAKING_RMS) p.lastLoudAt = Date.now();
+		p.level = level;
+		p.heardAt = Date.now();
 		// Still scheduled while muted, so unmuting mid-sentence lands in the middle of it rather
 		// than replaying a backlog: the cursor has to keep moving for that to be true.
 		const buf = ctx.createBuffer(1, pcm.length, sampleRate);
@@ -92,10 +92,10 @@ export class VoicePlayback {
 		return this.muted.has(id);
 	}
 
-	/** Is this peer talking right now? Drives the dot beside their name, nothing else. */
-	speaking(id: string): boolean {
+	/** How loud this peer is right now, 0…1, muted here or not. */
+	level(id: string): number {
 		const p = this.peers.get(id);
-		return !!p && Date.now() - p.lastLoudAt < SPEAKING_HOLD_MS;
+		return p && Date.now() - p.heardAt < HEARD_MS ? p.level : 0;
 	}
 
 	/** Drop a peer's stream — they left. Their mute is kept; the rest is not worth remembering. */

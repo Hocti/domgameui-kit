@@ -5,9 +5,8 @@
 //
 // Two rules hold everywhere below:
 //
-//   · **A joiner sees, a host acts.** Names, ping and route are for everybody — "your opponent is
-//     being relayed" is the difference between thinking the game is bad and knowing the network
-//     is. Kick, hand over, mute for everyone, tune, and the global voice switch exist only for the
+//   · **A joiner sees, a host acts.** Names, ping and the TURN mark are for everybody — they are
+//     the difference between thinking the game is bad and knowing the network is. Kick, hand over, mute for everyone, tune, and the global voice switch exist only for the
 //     host, and are not drawn at all for anyone else. Not drawn-and-locked: a control that can never work here is
 //     noise, unlike one that *could* work and currently cannot.
 //   · **Hiding follows capability, then role.** {@link RoomPowers} says what the transport can do
@@ -18,9 +17,11 @@ import { NO, type Input } from 'controlwrap';
 import type { RoomMember, RoomPort, Translate } from './types';
 import type { VoiceChat, MicFault } from './voice/VoiceChat';
 import { ensureStyle } from './style';
+import type { VoiceMeter } from './VoiceMeter';
+import './VoiceMeter';
 import './controls';
 
-/** How often the numbers that move by themselves — ping, route, the tuner's own output — refresh. */
+/** How often the numbers that move by themselves — ping, the TURN mark, the tuner's own output — refresh. */
 const POLL_MS = 500;
 
 const MIC_ON = '🎤';
@@ -79,6 +80,12 @@ export class RoomPanel extends DguPanel {
 		super.disconnectedCallback();
 	}
 
+	/** Called every rendered frame: how loud everyone is. */
+	frame(): void {
+		if (!this.voice) return;
+		for (const meter of this.querySelectorAll<VoiceMeter>('rp-meter')) meter.update(this.voice.levelOf(meter.peer));
+	}
+
 	captureInput(ip: Input): boolean {
 		if (NO(ip)) {
 			void this.close();
@@ -131,22 +138,6 @@ export class RoomPanel extends DguPanel {
 
 	//rendering=======================================================================
 
-	private routeLabel(m: RoomMember): string {
-		const t = this.t;
-		switch (m.route) {
-			case 'direct':
-				return t('Direct');
-			case 'relay':
-				return t('Relayed');
-			case 'connecting':
-				return t('Connecting…');
-			default:
-				// Blank, not "unknown": most transports genuinely cannot answer, and an empty cell
-				// reads as "not applicable" where the word reads as "something is wrong".
-				return '';
-		}
-	}
-
 	private micButton() {
 		const t = this.t;
 		const v = this.voice!;
@@ -166,22 +157,20 @@ export class RoomPanel extends DguPanel {
 		const v = this.voice;
 		const powers = this.port.powers();
 		const host = this.port.isHost();
-		const ping = m.isSelf ? '—' : m.pingMs === undefined ? '—' : `${m.pingMs} ms`;
+		const ping = m.isSelf || m.pingMs === undefined ? '—' : `${m.pingMs} ms`;
 		const muted = !!v && v.isPeerMuted(m.id);
 		const silenced = this.port.hostMuted(m.id);
-		return html`<rp-row data-key=${m.id}>
-			<span class="rp-dot ${v?.speaking(m.id) ? 'on' : ''}"></span>
+		return html`<rp-row data-key=${m.id} ?data-away=${m.reconnecting}>
 			<span class="rp-who">
 				<span class="rp-name"
 					>${m.name}${m.isHost ? html` <span class="rp-tag">${t('Host')}</span>` : ''}${
 						m.isSelf ? html` <span class="rp-tag">${t('You')}</span>` : ''
-					}</span
+					}${m.turn ? html` <span class="rp-turn" title=${t('Connected through a TURN server')}>TURN</span>` : ''}</span
 				>
 				${this.playersOf(m)}
 			</span>
-			<span class="rp-num">${ping}</span>
-			<span class="rp-route">${this.routeLabel(m)}</span>
-			${v && m.isSelf ? this.micButton() : ''}
+			<span class="rp-num">${m.reconnecting ? t('Reconnecting…') : ping}</span>
+			${v ? html`<rp-meter .peer=${m.id}></rp-meter>` : ''} ${v && m.isSelf ? this.micButton() : ''}
 			${
 				v && !m.isSelf
 					? html`<rp-btn
@@ -207,7 +196,11 @@ export class RoomPanel extends DguPanel {
 			}
 			${
 				host && powers.transferHost && !m.isSelf
-					? html`<rp-btn data-icon ?lock=${!!this.handing} .help=${t('Make host')} @callback=${() => void this.doTransfer(m)}
+					? html`<rp-btn
+							data-icon
+							?lock=${!!this.handing}
+							.help=${t('Make host')}
+							@callback=${() => void this.doTransfer(m)}
 							>👑</rp-btn
 						>`
 					: ''

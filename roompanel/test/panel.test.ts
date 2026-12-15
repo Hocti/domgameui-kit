@@ -6,23 +6,24 @@
 // that fails, and root AGENTS.md #15 is the reminder that a control drawn is a control reachable.
 // The second half is capability: a transport that cannot hand over the room must not show a crown
 // that would reject.
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { UIMaster } from 'domgameui';
 import { initRoomPanel, RoomPanelController } from '../src/controller';
-import type { RoomPort, RoomPowers } from '../src/types';
+import { encodeVoicePacket } from '../src/voice/packet';
+import type { RoomMember, RoomPort, RoomPowers } from '../src/types';
 
 const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 
 const ALL: RoomPowers = { kick: true, transferHost: true, invite: true, tuning: false, voice: true };
 
-function port(opts: { host: boolean; powers?: Partial<RoomPowers> }): RoomPort {
+function port(opts: { host: boolean; powers?: Partial<RoomPowers>; them?: Partial<RoomMember> }): RoomPort {
 	return {
 		inRoom: () => true,
 		selfId: () => 'me',
 		isHost: () => opts.host,
 		members: () => [
 			{ id: 'me', name: 'Me', isSelf: true, isHost: opts.host },
-			{ id: 'them', name: 'Them', isSelf: false, isHost: !opts.host, pingMs: 42, route: 'relay' },
+			{ id: 'them', name: 'Them', isSelf: false, isHost: !opts.host, pingMs: 42, ...opts.them },
 		],
 		powers: () => ({ ...ALL, ...opts.powers }),
 		kick: () => {},
@@ -74,7 +75,15 @@ describe('the room panel', () => {
 		expect(text).toContain('Me');
 		expect(text).toContain('Them');
 		expect(text).toContain('42 ms');
-		expect(text).toContain('Relayed'); // the number *and* the reason for it
+		expect(text).not.toContain('TURN');
+	});
+
+	it('marks a TURN connection, and shows who is being waited for instead of their ping', async () => {
+		await open(port({ host: false, them: { turn: true, reconnecting: true } }));
+		const row = document.querySelector('rp-row[data-key="them"]')!;
+		expect(row.querySelector('.rp-turn')?.textContent).toBe('TURN');
+		expect(row.querySelector('.rp-num')?.textContent).toBe('Reconnecting…');
+		expect(row.hasAttribute('data-away')).toBe(true);
 	});
 
 	it('gives the host a crown and an eviction, and a joiner neither', async () => {
@@ -97,6 +106,63 @@ describe('the room panel', () => {
 		// control has to be absent, not locked: there is nothing here that could ever work.
 		await open(port({ host: true }));
 		expect(document.querySelector('rp-panel')?.textContent).not.toContain('🎤');
+	});
+
+	it('draws a ring beside each voice button that thickens with that player’s voice, and thins out after', async () => {
+		const node = { connect() {}, disconnect() {}, start() {}, gain: { value: 1 }, buffer: null };
+		vi.stubGlobal(
+			'AudioContext',
+			class {
+				state = 'running';
+				currentTime = 0;
+				createGain = () => ({ ...node });
+				createBufferSource = () => ({ ...node });
+				createBuffer = () => ({ duration: 0.02, getChannelData: () => ({ set() {} }) });
+				close = async () => {};
+			}
+		);
+		let say = (_volume: number): void => {};
+		c = initRoomPanel({
+			room: port({ host: false }),
+			voice: {
+				selfId: 'me',
+				maxBytes: 1200,
+				send: () => {},
+				onPacket: (cb) => {
+					let seq = 0;
+					say = (volume) => cb('them', encodeVoicePacket(seq++, [new Uint8Array([volume])], 1200)!);
+					return () => {};
+				},
+			},
+			voiceBackend: {
+				supported: true,
+				level: 0,
+				startMic: async () => {},
+				stopMic: () => {},
+				decode: (_from, frame, onPcm) => onPcm(new Float32Array(8).fill(frame[0]! / 100), 48_000),
+				forget: () => {},
+				dispose: () => {},
+			},
+		});
+		c.open();
+		await tick();
+		const frame = (): void => c.frame({ system: undefined, player: {} } as never);
+		const ring = (who: string): number =>
+			Number(document.querySelector<SVGElement>(`rp-row[data-key=${who}] rp-meter circle`)!.style.strokeWidth);
+		frame();
+		const silent = ring('them');
+		say(2);
+		frame();
+		const quiet = ring('them');
+		say(15);
+		frame();
+		expect([silent < quiet, quiet < ring('them')]).toEqual([true, true]);
+		expect(ring('me')).toBe(silent);
+		vi.useFakeTimers({ now: Date.now() + 1000 });
+		for (let i = 0; i < 60; i++) frame();
+		expect(ring('them')).toBe(silent);
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
 	});
 
 	it('names everybody at each machine, and says which machine only watches', async () => {

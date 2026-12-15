@@ -17,7 +17,7 @@ pnpm add roompanel
 import { initRoomPanel } from 'roompanel';
 
 const panel = initRoomPanel({
-	room: myRoomPort,       // see below
+	room: myRoomPort, // see below
 	voice: myVoiceTransport, // omit for a panel with no voice chat
 	t: (key, vars) => translate(key, vars),
 });
@@ -34,6 +34,11 @@ without opening anything — the moment you want that is usually mid-match. On a
 Back; on a keyboard it is CapsLock, or `` ` `` where a hold is needed (a lock key cannot be held
 on macOS), and Tab wherever `tabKey` answers true.
 
+**Tab belongs to the panel wherever `tabKey` is used**: keep it from players' own key mappings
+(controlwrap's `reservedKeys: ['Tab']`), or one press does two jobs.
+
+With voice chat, a ring beside each voice button thickens with that player's voice.
+
 The panel may be opened over a running match: the match goes on (`DguPanel.overGame`), with nobody
 at that machine's controls until it closes.
 
@@ -45,7 +50,7 @@ When somebody joins, leaves or becomes the host, everyone else in the room gets 
 
 ## The two interfaces
 
-`RoomPort` is the room: `members()` (with who plays at each machine), `isHost()`, `powers()`,
+`RoomPort` is the room: `members()` (with who plays at each machine, who is on a TURN server, who is being waited for), `departure()` (why somebody went), `isHost()`, `powers()`,
 `kick()`, `transferHost()`, `leave()`, `tuning()`, the host's voice switch and per-person mutes, and
 an `onChange` for when any of that moves. Nothing throws, and only `transferHost()` is awaited — a
 button asks, the room answers by changing.

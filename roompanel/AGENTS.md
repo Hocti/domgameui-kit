@@ -1,6 +1,6 @@
 # `roompanel`
 
-The in-game room panel — roster, ping/route, host controls, rollback tuning, voice chat — as one
+The in-game room panel — roster, ping, TURN mark, host controls, rollback tuning, voice chat — as one
 `DguPanel` any game on `domgameui` can mount.
 
 ## Boundary
@@ -22,6 +22,7 @@ The in-game room panel — roster, ping/route, host controls, rollback tuning, v
 | `src/RoomPanel.ts` | The modal itself. Capability first, then role, then draw. |
 | `src/LeavePanel.ts` | Leaving: a question for a guest, a choice of successor for a host. |
 | `src/Toasts.ts` | The notices themselves. |
+| `src/VoiceMeter.ts` | The ring beside each voice button that thickens with that player's voice. Driven by `controller.frame`, never by a render. |
 | `src/controls.ts` | Concrete `rp-*` widgets, because domgameui's are all abstract. |
 | `src/voice/backend.ts` | The audio seam. A Steam-native voice API goes here, not in `VoiceChat`. |
 | `src/voice/*` | Capture → Opus → datagram → per-peer decode → scheduled playback. |

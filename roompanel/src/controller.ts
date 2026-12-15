@@ -95,8 +95,11 @@ export class RoomPanelController {
 		}
 		this.showBadge(!!this.voice && this.port.powers().voice);
 		this.badge?.update(!!this.voice?.micOn, this.voice?.level ?? 0);
+		this.panel?.frame();
 
-		const held = [inputs.system, ...Object.values(inputs.player ?? {})].some((ip) => ip?.ui_pressing.includes(INFO));
+		const held = [inputs.system, ...Object.values(inputs.player ?? {})].some((ip) =>
+			ip?.ui_pressing.includes(INFO)
+		);
 		if (held) {
 			this.heldFrames++;
 			if (this.heldFrames >= this.holdFrames && !this.holdFired && this.voice) {
@@ -222,10 +225,22 @@ export class RoomPanelController {
 		const t = this.t;
 		const here = new Set(members.map((m) => m.id));
 		for (const m of members) if (!before.has(m.id)) this.toasts.say(t('{{who}} joined the room', { who: m.name }));
-		for (const [id, who] of before) if (!here.has(id)) this.toasts.say(t('{{who}} left the room', { who }));
+		for (const [id, who] of before) if (!here.has(id)) this.toasts.say(this.goodbye(id, who));
 		const host = members.find((m) => m.isHost);
 		if (host && this.knownHost && host.id !== this.knownHost)
 			this.toasts.say(host.isSelf ? t('You are the host now') : t('{{who}} is the host now', { who: host.name }));
+	}
+
+	private goodbye(id: string, who: string): string {
+		const t = this.t;
+		switch (this.port.departure?.(id)) {
+			case 'timeout':
+				return t('{{who}} lost connection', { who });
+			case 'kicked':
+				return t('{{who}} was removed from the room', { who });
+			default:
+				return t('{{who}} left the room', { who });
+		}
 	}
 
 	private showBadge(want: boolean): void {

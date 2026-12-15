@@ -61,10 +61,14 @@ rp-row .rp-name{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 rp-row .rp-players{display:flex; flex-wrap:wrap; gap:.1rem .8rem; font-size:.8rem; color:var(--rp-dim)}
 rp-row .rp-players i{display:inline-block; width:.6rem; height:.6rem; border-radius:.15rem; margin-right:.3rem}
 rp-row .rp-tag{color:var(--rp-accent); font-size:.75rem; text-transform:uppercase; letter-spacing:.06em}
-rp-row .rp-num{width:5rem; text-align:right; font-variant-numeric:tabular-nums; color:var(--rp-dim)}
-rp-row .rp-route{width:6rem; color:var(--rp-dim); font-size:.8rem}
-rp-row .rp-dot{width:.55rem; height:.55rem; border-radius:50%; background:transparent; flex:none}
-rp-row .rp-dot.on{background:#4ade80; box-shadow:0 0 .5rem #4ade80}
+rp-row .rp-num{min-width:5rem; text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; color:var(--rp-dim)}
+rp-row .rp-turn{padding:.05rem .35rem; border-radius:.3rem; background:var(--rp-accent); color:#000; font-size:.65rem; font-weight:700; vertical-align:middle}
+rp-row[data-away] .rp-who{opacity:.45}
+rp-row[data-away] .rp-num{color:var(--rp-accent)}
+rp-meter{display:block; flex:none; width:1.75rem; height:1.75rem}
+rp-meter svg{display:block; width:100%; height:100%}
+rp-meter circle{fill:none; stroke:var(--rp-dim)}
+rp-meter[data-on] circle{stroke:#4ade80}
 
 rp-btn button{
 	all:unset; box-sizing:border-box; cursor:pointer; text-align:center;

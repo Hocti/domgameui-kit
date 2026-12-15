@@ -26,9 +26,4 @@ export abstract class ConnectPanelBase extends DguPanel {
 	protected field(name: string): string {
 		return this.querySelector<CpField>(`cp-field[name=${name}]`)?.value.trim() ?? '';
 	}
-
-	protected setField(name: string, value: string): void {
-		const el = this.querySelector<CpField>(`cp-field[name=${name}]`);
-		if (el) el.value = value;
-	}
 }

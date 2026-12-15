@@ -18,7 +18,7 @@ export { encodeVoicePacket, decodeVoicePacket, seqNewer, VOICE_PACKET_VERSION } 
 export type { VoicePacket } from './voice/packet';
 
 export type {
-	PeerRoute,
+	Departure,
 	RoomMember,
 	RoomPanelOpts,
 	RoomPlayer,

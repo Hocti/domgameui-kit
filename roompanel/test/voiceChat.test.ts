@@ -59,6 +59,21 @@ describe('VoiceChat — the microphone across a pending start', () => {
 	});
 });
 
+describe('VoiceChat — this machine’s own voice', () => {
+	it('is never played here, whatever sends it back and whatever id this machine has by then', () => {
+		let deliver: (from: string, data: Uint8Array) => void = () => {};
+		const heard: string[] = [];
+		const self = { ...transport, onPacket: (cb: typeof deliver) => ((deliver = cb), () => {}) };
+		new VoiceChat(self, { ...slowBackend().backend, decode: (from) => void heard.push(from) });
+		const packet = (seq: number) => encodeVoicePacket(seq, [new Uint8Array([1, 2, 3])], 1200)!;
+		deliver('me', packet(1));
+		self.selfId = 'me-again';
+		deliver('me-again', packet(2));
+		deliver('friend', packet(1));
+		expect(heard).toEqual(['friend']);
+	});
+});
+
 describe('VoiceChat — somebody the host has silenced', () => {
 	it('is played by nobody, and cannot open their own microphone until let back', async () => {
 		let deliver: (from: string, data: Uint8Array) => void = () => {};

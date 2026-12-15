@@ -173,8 +173,13 @@ export class VoiceChat {
 		this.setPeerMuted(id, !this.isPeerMuted(id));
 	}
 
-	speaking(id: string): boolean {
-		return this._allowed && !this.hostMuted.has(id) && this.playback.speaking(id);
+	/**
+	 * How loud a member of the room is right now, 0…1; this machine's own microphone for itself.
+	 * Somebody muted only here still shows: that they are talking is worth knowing before unmuting.
+	 */
+	levelOf(id: string): number {
+		if (id === this.transport.selfId) return this.level;
+		return this._allowed && !this.hostMuted.has(id) ? this.playback.level(id) : 0;
 	}
 
 	/** Called when a peer leaves, so their decoder and scheduling cursor go with them. */

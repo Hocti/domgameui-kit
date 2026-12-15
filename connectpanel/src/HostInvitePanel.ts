@@ -1,12 +1,12 @@
 import { register, html } from 'domgameui';
-import { ConnectPanelBase } from './ConnectPanelBase';
+import { PastePanelBase } from './PastePanelBase';
 import { qrCode } from './qr';
 import { copyText, shareButton } from './send';
 import type { HostInvitePort, InviteToSend } from './types';
 import './controls';
 
 /** The host's side of a manual connection: one invite out, one reply back, for one friend. */
-export class HostInvitePanel extends ConnectPanelBase {
+export class HostInvitePanel extends PastePanelBase {
 	static readonly tag = 'cp-host-invite';
 
 	declare port: HostInvitePort;
@@ -15,7 +15,6 @@ export class HostInvitePanel extends ConnectPanelBase {
 	private connecting = false;
 	/** The friend who has just come in; the panel then offers the next invite. */
 	private guest = '';
-	private status = '';
 
 	connectedCallback(): void {
 		super.connectedCallback();
@@ -25,8 +24,8 @@ export class HostInvitePanel extends ConnectPanelBase {
 	private prepare = async (): Promise<void> => {
 		this.invite = null;
 		this.guest = '';
-		this.status = '';
-		this.requestUpdate();
+		this.clearPasted();
+		this.say('');
 		try {
 			this.invite = await this.port.createInvite();
 		} catch (err) {
@@ -40,43 +39,38 @@ export class HostInvitePanel extends ConnectPanelBase {
 	};
 
 	private copy = async (text: string): Promise<void> => {
-		this.status = (await copyText(text))
-			? this.t('Copied. Send it to one friend.')
-			: this.t('Could not copy. Select the text and copy it yourself.');
-		this.requestUpdate();
+		if (await copyText(text)) this.say(this.t('Copied. Send it to one friend.'), 'good');
+		else this.say(this.t('Could not copy. Select the text and copy it yourself.'), 'bad');
 	};
 
-	private connect = async (text: string): Promise<void> => {
-		if (!text || this.connecting) return;
+	protected get pasting(): boolean {
+		return this.invite !== null && !this.guest && !this.connecting;
+	}
+
+	protected fits(text: string): boolean {
+		return this.port.fits(text);
+	}
+
+	protected take(text: string): void {
+		void this.connect(text);
+	}
+
+	private async connect(text: string): Promise<void> {
 		this.connecting = true;
-		this.status = this.t('Connecting…');
-		this.requestUpdate();
+		this.say(this.t('Connecting…'));
 		try {
 			this.guest = (await this.port.acceptReply(text)).name;
 		} catch (err) {
 			this.connecting = false;
-			this.status = '';
-			this.requestUpdate();
+			this.say('');
 			this.port.failed(err);
 			// A connection that was tried and failed has used its invite up.
 			if ((err as { code?: string }).code === 'peer_unreachable') void this.prepare();
 			return;
 		}
 		this.connecting = false;
-		this.status = '';
-		this.requestUpdate();
-	};
-
-	private paste = async (): Promise<void> => {
-		const text = await navigator.clipboard.readText().catch(() => '');
-		if (!text) {
-			this.status = this.t('Could not read the clipboard. Paste into the box instead.');
-			this.requestUpdate();
-			return;
-		}
-		this.setField('reply', text.trim());
-		await this.connect(text);
-	};
+		this.say('');
+	}
 
 	private renderDone() {
 		const t = this.t;
@@ -113,25 +107,8 @@ export class HostInvitePanel extends ConnectPanelBase {
 					<cp-btn name="copy-code" @callback=${() => void this.copy(code)}>${t('Copy code')}</cp-btn>
 					${shareButton(t('Share'), link ?? code)}
 				</cp-row>
-				<div class="cp-step"><b>2</b>${t('Paste the reply code they send back')}</div>
-				<cp-field
-					name="reply"
-					maxlength="4000"
-					placeholder=${t('Reply code')}
-					@input=${() => this.requestUpdate()}
-				></cp-field>
-				<cp-row .loopCursor=${false}>
-					<cp-btn name="paste" ?lock=${this.connecting} @callback=${() => void this.paste()}
-						>${t('Paste and connect')}</cp-btn
-					>
-					<cp-btn
-						name="connect"
-						?lock=${this.connecting || !this.field('reply')}
-						@callback=${() => void this.connect(this.field('reply'))}
-						>${t('Connect')}</cp-btn
-					>
-				</cp-row>
-				<div class="cp-status">${this.status}</div>
+				<div class="cp-step"><b>2</b>${t('Copy the reply code they send back, then paste it here')}</div>
+				${this.renderPaste(t('Paste and connect'))} ${this.renderStatus()}
 				<div class="cp-note">${t('One invite is for one friend. Keep the game open until they are in.')}</div>
 				<cp-btn name="close" @callback=${() => void this.close()}>${t('Back to the room')}</cp-btn>
 			</cp-list>

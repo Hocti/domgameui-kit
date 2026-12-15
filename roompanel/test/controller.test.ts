@@ -10,7 +10,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { UIMaster } from 'domgameui';
 import { ControlWrap, UIInputMode } from 'controlwrap';
 import { initRoomPanel, RoomPanelController } from '../src/controller';
-import type { RoomMember, RoomPort, VoiceTransport } from '../src/types';
+import type { Departure, RoomMember, RoomPort, VoiceTransport } from '../src/types';
 
 const HOLD = 10;
 const tick = () => new Promise<void>((r) => setTimeout(r, 0));
@@ -18,7 +18,7 @@ const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 function fakePort(over: Partial<RoomPort> = {}): RoomPort {
 	const members: RoomMember[] = [
 		{ id: 'me', name: 'Me', isSelf: true, isHost: true },
-		{ id: 'them', name: 'Them', isSelf: false, isHost: false, pingMs: 42, route: 'direct' },
+		{ id: 'them', name: 'Them', isSelf: false, isHost: false, pingMs: 42 },
 	];
 	return {
 		inRoom: () => true,
@@ -148,6 +148,7 @@ describe('what a player is told about the room', () => {
 	let c: RoomPanelController;
 	let room: { me: string; members: RoomMember[] } | null = null;
 	let changed = () => {};
+	let departures: Record<string, Departure> = {};
 
 	const member = (id: string, isHost = false): RoomMember => ({ id, name: id, isSelf: id === 'me', isHost });
 	const toasts = () => [...document.querySelectorAll('.rp-toasts div')].map((d) => d.textContent);
@@ -157,9 +158,11 @@ describe('what a player is told about the room', () => {
 		document.body.appendChild(root);
 		UIMaster.create(root);
 		room = null;
+		departures = {};
 		c = initRoomPanel({
 			room: fakePort({
 				inRoom: () => room !== null,
+				departure: (id) => departures[id],
 				members: () => room?.members ?? [],
 				onChange: (cb) => {
 					changed = cb;
@@ -189,5 +192,18 @@ describe('what a player is told about the room', () => {
 		room = { me: 'me', members: [member('dan', true), member('me')] };
 		changed();
 		expect(toasts()).toHaveLength(3);
+	});
+
+	it('tells leaving from losing the connection and from being removed', () => {
+		room = { me: 'me', members: [member('me', true), member('ann'), member('bob'), member('cat')] };
+		changed();
+		departures = { ann: 'left', bob: 'timeout', cat: 'kicked' };
+		room.members = [member('me', true)];
+		changed();
+		expect(toasts()).toEqual([
+			'{{who}} left the room',
+			'{{who}} lost connection',
+			'{{who}} was removed from the room',
+		]);
 	});
 });

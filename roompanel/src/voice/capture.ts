@@ -136,3 +136,12 @@ export class MicCapture {
 		this.moduleUrl = undefined;
 	}
 }
+
+/**
+ * An {@link rms} level as a share of "as loud as it gets", for drawing. Square-rooted because
+ * loudness is not linear in amplitude: a meter that only twitches when somebody shouts tells
+ * nobody that their microphone works.
+ */
+export function loudness(level: number): number {
+	return Math.min(1, Math.sqrt(level) * 2.2);
+}

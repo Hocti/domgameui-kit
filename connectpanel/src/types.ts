@@ -25,6 +25,8 @@ export type InviteToSend = {
 
 export interface HostInvitePort {
 	createInvite(): Promise<InviteToSend>;
+	/** Whether a pasted text is a whole reply. */
+	fits(text: string): boolean;
 	/** Resolves when the guest who sent this is connected. */
 	acceptReply(text: string): Promise<{ name: string }>;
 	/** Something was refused or failed. The game words it. */
@@ -32,8 +34,22 @@ export interface HostInvitePort {
 }
 
 export interface GuestInvitePort {
+	/** Whether a pasted text is a whole invite, as a link or a code. */
+	fits(text: string): boolean;
 	/** `joined` settles when the host has used the reply, or when the two could not meet. */
 	answer(text: string): Promise<{ code: string; hostName: string; joined: Promise<unknown> }>;
+	/** The player stopped waiting. */
+	cancel(): void;
+	/** They are in the room; the panel has closed. */
+	joined(): void;
+	failed(err: unknown): void;
+}
+
+export interface JoinCodePort {
+	/** Whether a pasted text is a room's code, or a link that carries one. */
+	fits(text: string): boolean;
+	/** Into that room. Asking for a password on the way is the game's to do. */
+	join(text: string): Promise<void>;
 	/** The player stopped waiting. */
 	cancel(): void;
 	/** They are in the room; the panel has closed. */
