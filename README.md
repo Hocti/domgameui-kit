@@ -7,9 +7,10 @@ elements. Separate npm packages in one repository.
 | Package                          | What it does                                                                               |
 | -------------------------------- | ------------------------------------------------------------------------------------------ |
 | [`roompanel`](roompanel)         | In-game room panel: roster, ping and route, host controls, rollback tuning, P2P voice chat |
+| [`connectpanel`](connectpanel)   | Connection panels: TURN and server settings, invites by link, QR code or text              |
 | [`domvirtualpad`](domvirtualpad) | Configurable on-screen touch gamepad (SVG) that feeds controlwrap's virtual gamepads       |
 
-Both depend on `domgameui`, `controlwrap` and `lit-html`, and on nothing else of the workspace.
+They depend on `domgameui`, `controlwrap` and `lit-html`, and on nothing else of the workspace.
 
 Part of the **domgame** family: [domgame](https://github.com/Hocti/domgame) (the workspace and
 template games), the domgameui libraries, and

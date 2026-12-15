@@ -1,0 +1,62 @@
+{
+	"name": "connectpanel",
+	"version": "0.1.0",
+	"description": "Connection panels for domgameui: connection details (signalling server, TURN relay) and manual WebRTC invites by link, QR code or text",
+	"type": "module",
+	"module": "./dist/connectpanel.mjs",
+	"types": "./dist/types/index.d.ts",
+	"unpkg": "./dist/connectpanel.iife.js",
+	"exports": {
+		".": {
+			"types": "./dist/types/index.d.ts",
+			"development": "./src/index.ts",
+			"import": {
+				"development": "./src/index.ts",
+				"default": "./dist/connectpanel.mjs"
+			}
+		}
+	},
+	"scripts": {
+		"build": "vite build && tsc -p tsconfig.build.json",
+		"test": "vitest run --passWithNoTests",
+		"typecheck": "tsc --noEmit -p tsconfig.json",
+		"clean": "rm -rf dist .turbo"
+	},
+	"keywords": [
+		"multiplayer",
+		"webrtc",
+		"turn",
+		"invite",
+		"qr-code",
+		"gamepad",
+		"dom",
+		"ui"
+	],
+	"author": "hocti",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/Hocti/domgameui-kit.git",
+		"directory": "connectpanel"
+	},
+	"readme": "README.md",
+	"files": [
+		"./dist/",
+		"LICENSE",
+		"package.json",
+		"README.md"
+	],
+	"dependencies": {
+		"controlwrap": "workspace:^",
+		"domgameui": "workspace:^",
+		"lit-html": "^3.3.2",
+		"uqr": "^0.1.3"
+	},
+	"devDependencies": {
+		"@mono/configs": "workspace:*",
+		"happy-dom": "^20.11.1",
+		"typescript": "latest",
+		"vite": "latest",
+		"vitest": "^4.1.10"
+	}
+}
