@@ -37,7 +37,8 @@
 	"license": "MIT",
 	"repository": {
 		"type": "git",
-		"url": "https://github.com/Hocti/domvirtualpad/"
+		"url": "https://github.com/Hocti/domgameui-kit.git",
+		"directory": "domvirtualpad"
 	},
 	"readme": "README.md",
 	"files": [
