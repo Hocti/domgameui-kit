@@ -1,6 +1,6 @@
 # domvirtualpad
 
-An on-screen touch gamepad for [controlwrap](https://github.com/Hocti/domgameui-controlwrap). It renders
+An on-screen touch gamepad for [controlwrap](https://github.com/Hocti/controlwrap). It renders
 itself as an SVG overlay and injects into `VirtualGamepadMaster`, so **the game keeps reading
 `cw.update()` and never learns a touch pad exists**.
 
