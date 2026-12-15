@@ -26,7 +26,10 @@ function port(opts: { host: boolean; powers?: Partial<RoomPowers> }): RoomPort {
 		],
 		powers: () => ({ ...ALL, ...opts.powers }),
 		kick: () => {},
-		transferHost: () => {},
+		transferHost: async () => {},
+		leave: () => {},
+		hostMuted: () => false,
+		setHostMuted: () => {},
 		invite: () => {},
 		tuning: () => null,
 		setTuning: () => {},
@@ -94,5 +97,102 @@ describe('the room panel', () => {
 		// control has to be absent, not locked: there is nothing here that could ever work.
 		await open(port({ host: true }));
 		expect(document.querySelector('rp-panel')?.textContent).not.toContain('🎤');
+	});
+
+	it('names everybody at each machine, and says which machine only watches', async () => {
+		const p = port({ host: false });
+		await open({
+			...p,
+			members: () => [
+				{ id: 'me', name: 'Me', isSelf: true, isHost: false, players: [] },
+				{
+					id: 'them',
+					name: 'Them',
+					isSelf: false,
+					isHost: true,
+					players: [{ name: 'Keyboard1', ready: true }, { name: 'Peter' }],
+				},
+			],
+		});
+		const rows = [...document.querySelectorAll('rp-row[data-key] .rp-players')].map((r) =>
+			(r.textContent ?? '').replace(/\s+/g, ' ').trim()
+		);
+		expect(rows).toEqual(['Watching', 'Keyboard1 ✓Peter']);
+	});
+
+	it('lets a guest read how the match is tuned, and only the host change it', async () => {
+		const tuning = () => ({ inputDelay: 3, rollbackFrames: 6, autoDelay: true, autoRollback: false, max: 12 });
+		await open({ ...port({ host: false, powers: { tuning: true } }), tuning });
+		expect(document.querySelectorAll('rp-range')).toHaveLength(0);
+		expect(document.querySelector('rp-panel')!.textContent).toMatch(/Delay frame: Auto \(3\).*Predict frame:\s+6/s);
+		c.dispose();
+		document.querySelectorAll('rp-panel').forEach((el) => el.remove());
+		await open({ ...port({ host: true, powers: { tuning: true } }), tuning });
+		expect(document.querySelectorAll('rp-range')).toHaveLength(2);
+	});
+});
+
+describe('leaving the room', () => {
+	let root: HTMLDivElement;
+	let c: RoomPanelController;
+	let left: number;
+
+	beforeEach(() => {
+		root = document.createElement('div');
+		document.body.appendChild(root);
+		UIMaster.create(root);
+		left = 0;
+	});
+
+	afterEach(() => {
+		c.dispose();
+		root.remove();
+		UIMaster._resetForTest();
+	});
+
+	const ask = async (over: Partial<RoomPort>, host = true, powers: Partial<RoomPowers> = {}) => {
+		c = initRoomPanel({ room: { ...port({ host, powers }), leave: () => void left++, ...over } });
+		c.leave();
+		await tick();
+	};
+	const buttons = () => [...document.querySelectorAll('rp-leave rp-btn')] as HTMLElement[];
+	const labels = () => buttons().map((b) => (b.textContent ?? '').trim());
+	const press = async (label: string) => {
+		buttons()
+			.find((b) => b.textContent!.includes(label))!
+			.querySelector('button')!
+			.click();
+		await tick();
+		await tick();
+	};
+
+	it('gives a host with company the choice of a successor, and hands over before leaving', async () => {
+		const calls: string[] = [];
+		await ask({
+			transferHost: async (id) => void calls.push(`hand ${id}`),
+			leave: () => void calls.push('leave'),
+		});
+		expect(labels()).toEqual(['👑 Them · 42 ms', 'Close the room for everyone', 'Stay']);
+		await press('Them');
+		expect(calls).toEqual(['hand them', 'leave']);
+		expect(document.querySelector('rp-leave')).toBeNull();
+	});
+
+	it('stays in the room and says why when the hand-over fails', async () => {
+		await ask({ transferHost: () => Promise.reject(Object.assign(new Error('no path'), { peer: 'them' })) });
+		await press('Them');
+		expect(left).toBe(0);
+		expect(document.querySelector('.rp-problem')!.textContent).toContain('could not take over');
+	});
+
+	it('offers no successor to a guest, or while the room cannot change hands', async () => {
+		await ask({}, false);
+		expect(labels()).toEqual(['Leave', 'Stay']);
+		await press('Leave');
+		expect(left).toBe(1);
+		c.dispose();
+		await ask({}, true, { transferHost: false, transferHostNote: 'End the match first.' });
+		expect(labels()).toEqual(['Close the room for everyone', 'Stay']);
+		expect(document.querySelector('rp-leave')!.textContent).toContain('End the match first.');
 	});
 });

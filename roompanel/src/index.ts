@@ -1,6 +1,8 @@
 export { initRoomPanel, RoomPanelController } from './controller';
-export type { SystemInputLike } from './controller';
+export type { FrameInputs } from './controller';
 export { RoomPanel } from './RoomPanel';
+export { LeavePanel } from './LeavePanel';
+export { Toasts } from './Toasts';
 export { MicBadge } from './MicBadge';
 export { RpBtn, RpCheck, RpRange, RpRow, RpList } from './controls';
 export { ensureStyle, CSS } from './style';
@@ -19,6 +21,7 @@ export type {
 	PeerRoute,
 	RoomMember,
 	RoomPanelOpts,
+	RoomPlayer,
 	RoomPort,
 	RoomPowers,
 	Translate,

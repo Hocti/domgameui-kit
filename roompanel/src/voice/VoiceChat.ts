@@ -1,10 +1,12 @@
 // Voice chat, as one object the panel can ask questions of.
 //
-// Three switches decide whether a sound is made, and they are deliberately not the same switch:
+// Four switches decide whether a sound is made, and they are deliberately not the same switch:
 //
 //   · **the host's global switch** ({@link setAllowed}) — a room that has to be quiet is quiet,
 //     whatever anybody has chosen for themselves. It stops capture *and* playback, so turning it
 //     off does not leave four people talking into a void;
+//   · **the host's mute of one person** ({@link setHostMuted}) — nobody hears them, and their own
+//     microphone is closed while it lasts;
 //   · **your own microphone** ({@link setMic}) — off until you ask for it, every session. A game
 //     that remembered "on" would eventually put somebody live in a room they did not expect;
 //   · **each peer's mute** ({@link setPeerMuted}) — yours alone, about one person, and it does not
@@ -40,6 +42,7 @@ export class VoiceChat {
 	private seq = 0;
 	private _mic = false;
 	private _allowed = true;
+	private hostMuted: ReadonlySet<string> = new Set();
 	private _fault: MicFault | null = null;
 	private starting = false;
 	/** Bumped by every stop, so a start that resolves after one can tell it was overtaken. */
@@ -105,7 +108,7 @@ export class VoiceChat {
 			this.emit();
 			return;
 		}
-		if (!this._allowed) return; // the host has the room muted; nothing to turn on
+		if (!this._allowed || this.silenced) return;
 		// A second press while the permission prompt is still open: the first start is already on
 		// its way. Starting another would open a second capture the stop path never sees.
 		if (this.starting) return;
@@ -144,6 +147,19 @@ export class VoiceChat {
 		this.emit();
 	}
 
+	/** Who the host has silenced, as replicated. Every machine drops their packets, so it holds. */
+	setHostMuted(ids: ReadonlySet<string>): void {
+		if (ids.size === this.hostMuted.size && [...ids].every((id) => this.hostMuted.has(id))) return;
+		this.hostMuted = new Set(ids);
+		if (this.silenced && (this._mic || this.starting)) void this.setMic(false);
+		this.emit();
+	}
+
+	/** The host has silenced this machine. */
+	get silenced(): boolean {
+		return this.hostMuted.has(this.transport.selfId);
+	}
+
 	setPeerMuted(id: string, muted: boolean): void {
 		this.playback.setMuted(id, muted);
 		this.emit();
@@ -158,7 +174,7 @@ export class VoiceChat {
 	}
 
 	speaking(id: string): boolean {
-		return this._allowed && this.playback.speaking(id);
+		return this._allowed && !this.hostMuted.has(id) && this.playback.speaking(id);
 	}
 
 	/** Called when a peer leaves, so their decoder and scheduling cursor go with them. */
@@ -191,7 +207,7 @@ export class VoiceChat {
 	//receive side===================================================================
 
 	private onPacket(from: string, data: Uint8Array): void {
-		if (!this._allowed || from === this.transport.selfId) return;
+		if (!this._allowed || this.hostMuted.has(from) || from === this.transport.selfId) return;
 		const packet = decodeVoicePacket(data);
 		if (!packet) return;
 		// A packet older than one already played cannot be inserted into a decoded stream, and

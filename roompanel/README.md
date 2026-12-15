@@ -22,20 +22,33 @@ const panel = initRoomPanel({
 	t: (key, vars) => translate(key, vars),
 });
 
-// once per rendered frame, with controlwrap's system channel
-panel.frame(inputs.system);
+// once per rendered frame, with what controlwrap read
+panel.frame(inputs);
+
+// wherever the game's own "leave the room" is
+panel.leave();
 ```
 
 `info` **tapped** opens and closes the panel. `info` **held** turns your microphone on and off
 without opening anything — the moment you want that is usually mid-match. On a gamepad `info` is
 Back; on a keyboard it is CapsLock, or `` ` `` where a hold is needed (a lock key cannot be held
-on macOS).
+on macOS), and Tab wherever `tabKey` answers true.
+
+The panel may be opened over a running match: the match goes on (`DguPanel.overGame`), with nobody
+at that machine's controls until it closes.
+
+`leave()` asks first. A guest answers yes or no; a host with company chooses who takes the room
+over, or closes it for everyone. While the room cannot change hands (a running match, usually),
+`powers().transferHostNote` tells them why.
+
+When somebody joins, leaves or becomes the host, everyone else in the room gets a short notice. `say(text)` adds one of the game's own.
 
 ## The two interfaces
 
-`RoomPort` is the room: `members()`, `isHost()`, `powers()`, `kick()`, `transferHost()`,
-`tuning()`, the host's global voice switch, and an `onChange` for when any of that moves. Nothing
-throws and nothing is awaited — a button asks, the room answers by changing.
+`RoomPort` is the room: `members()` (with who plays at each machine), `isHost()`, `powers()`,
+`kick()`, `transferHost()`, `leave()`, `tuning()`, the host's voice switch and per-person mutes, and
+an `onChange` for when any of that moves. Nothing throws, and only `transferHost()` is awaited — a
+button asks, the room answers by changing.
 
 `VoiceTransport` is one unreliable datagram lane: `send(to, bytes)` and `onPacket(cb)`. There is
 no reliable option, because a late voice packet is worth nothing.
@@ -48,8 +61,9 @@ Opus at 24 kbit/s through WebCodecs, 20 ms frames, two frames per datagram. Each
 decoder and its own gain node, so "mute that one person" costs nothing and affects nobody else.
 Loss is not concealed and not retransmitted: what arrives is played, what does not is gone.
 
-Three independent switches decide whether a sound is made — the host's room-wide switch, your own
-microphone (off at the start of every session), and your per-peer mutes. The microphone is opened
+Four independent switches decide whether a sound is made — the host's room-wide switch, the host's
+mute of one person, your own microphone (off at the start of every session), and your per-peer
+mutes, which nobody else is told about. The microphone is opened
 the first time you ask for it and never before, so the browser's permission prompt appears next to
 the button that explains it.
 

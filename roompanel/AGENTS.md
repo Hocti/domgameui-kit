@@ -18,8 +18,10 @@ The in-game room panel — roster, ping/route, host controls, rollback tuning, v
 | File | Owns |
 | --- | --- |
 | `src/types.ts` | The two ports. Read this first — everything else is written against it. |
-| `src/controller.ts` | The `info` tap/hold gesture, the panel's lifetime, the badge's lifetime. |
+| `src/controller.ts` | The `info` tap/hold gesture and Tab, the panels' lifetime, the input mode while one is open, the badge, and the join/leave/new-host notices. |
 | `src/RoomPanel.ts` | The modal itself. Capability first, then role, then draw. |
+| `src/LeavePanel.ts` | Leaving: a question for a guest, a choice of successor for a host. |
+| `src/Toasts.ts` | The notices themselves. |
 | `src/controls.ts` | Concrete `rp-*` widgets, because domgameui's are all abstract. |
 | `src/voice/backend.ts` | The audio seam. A Steam-native voice API goes here, not in `VoiceChat`. |
 | `src/voice/*` | Capture → Opus → datagram → per-peer decode → scheduled playback. |
@@ -38,5 +40,7 @@ The in-game room panel — roster, ping/route, host controls, rollback tuning, v
 5. **The microphone never outlives the room.** `controller.frame` closes it the moment
    `RoomPort.inRoom()` goes false, whatever else did or did not happen.
 6. **The mic starts off every session.** Do not add persistence for it.
+7. **A panel of this library never stops the match behind it** (`static overGame = true`): one
+   machine that stops simulating stalls every other. A new panel here needs the flag too.
 
 Run `pnpm test`, `pnpm typecheck` and `pnpm build` inside this directory before publishing.

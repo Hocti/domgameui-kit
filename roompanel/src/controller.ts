@@ -16,17 +16,26 @@
 // hold a lock key — see controlwrap's KEYBOARD_HARDCODE_UI_ALIAS); a gamepad reaches it through
 // Back. None of that is visible from here: this reads one action name.
 
-import { UIMaster } from 'domgameui';
-import type { RoomPanelOpts, RoomPort, Translate } from './types';
+import { UIMaster, type DguPanel } from 'domgameui';
+import { ControlWrap, UIInputMode } from 'controlwrap';
+import type { RoomMember, RoomPanelOpts, RoomPort, Translate } from './types';
 import { RoomPanel } from './RoomPanel';
+import { LeavePanel } from './LeavePanel';
+import { Toasts } from './Toasts';
 import { MicBadge } from './MicBadge';
 import { VoiceChat } from './voice/VoiceChat';
 
 const INFO = 'info';
 const DEFAULT_HOLD_FRAMES = 24;
 
-/** The shape of controlwrap's system channel that matters here. Structural, so `Input` fits. */
-export type SystemInputLike = { ui_pressing: readonly string[] };
+type Pressing = { ui_pressing: readonly string[] };
+
+/** The part of controlwrap's `InputGroup` that matters here. */
+export type FrameInputs = { system?: Pressing; player?: Readonly<Record<number, Pressing>> };
+
+function isTyping(target: EventTarget | null): boolean {
+	return target instanceof Element && !!target.closest('textarea, input:not([type=range], [type=checkbox])');
+}
 
 export class RoomPanelController {
 	readonly voice: VoiceChat | null;
@@ -35,17 +44,27 @@ export class RoomPanelController {
 	private readonly holdFrames: number;
 	private readonly offChange: () => void;
 
+	private readonly tabKey: (() => boolean) | undefined;
+	private readonly toasts = new Toasts();
+
 	private panel: RoomPanel | undefined;
+	private leaving: LeavePanel | undefined;
+	/** The input mode to go back to when the last of this library's panels closes. */
+	private modeBefore: UIInputMode | undefined;
 	private badge: MicBadge | undefined;
 	private heldFrames = 0;
 	private holdFired = false;
-	private knownPeers = new Set<string>();
+	/** Who was here when the room last changed, by id; null outside a room. */
+	private known: Map<string, string> | null = null;
+	private knownHost = '';
 
 	constructor(opts: RoomPanelOpts) {
 		this.port = opts.room;
 		this.t = opts.t ?? ((s) => s);
 		this.holdFrames = opts.holdFrames ?? DEFAULT_HOLD_FRAMES;
 		this.voice = opts.voice ? new VoiceChat(opts.voice, opts.voiceBackend) : null;
+		this.tabKey = opts.tabKey;
+		if (this.tabKey) window.addEventListener('keydown', this.onKey);
 		this.offChange = this.port.onChange(() => this.sync());
 		this.sync();
 	}
@@ -55,17 +74,20 @@ export class RoomPanelController {
 	}
 
 	/**
-	 * Call once per rendered frame with controlwrap's system channel.
+	 * Call once per rendered frame with what controlwrap read. Every controller's `info` counts, not
+	 * only the main one's: during a match the system channel hears nobody else.
 	 *
 	 * Cheap by construction: everything below is a set membership test and an integer, except on
 	 * the frames a gesture actually completes.
 	 */
-	frame(system: SystemInputLike | undefined): void {
-		if (this.panel && !this.panel.isConnected) this.panel = undefined;
+	frame(inputs: FrameInputs): void {
+		this.keepMode();
 		if (!this.port.inRoom()) {
 			// Left the room — with the mic still open, if nothing did this. A microphone that
 			// outlives the room it was for is the one failure of a voice feature nobody forgives.
 			if (this.isOpen) void this.panel?.close();
+			if (this.leaving) void this.leaving.close();
+			if (this.known) this.sync();
 			void this.voice?.setMic(false);
 			this.showBadge(false);
 			this.heldFrames = 0;
@@ -74,7 +96,7 @@ export class RoomPanelController {
 		this.showBadge(!!this.voice && this.port.powers().voice);
 		this.badge?.update(!!this.voice?.micOn, this.voice?.level ?? 0);
 
-		const held = !!system?.ui_pressing.includes(INFO);
+		const held = [inputs.system, ...Object.values(inputs.player ?? {})].some((ip) => ip?.ui_pressing.includes(INFO));
 		if (held) {
 			this.heldFrames++;
 			if (this.heldFrames >= this.holdFrames && !this.holdFired && this.voice) {
@@ -91,18 +113,36 @@ export class RoomPanelController {
 	}
 
 	open(): void {
-		if (this.isOpen || !this.port.inRoom()) return;
+		if (this.isOpen || this.leaving || !this.port.inRoom()) return;
 		const panel = document.createElement(RoomPanel.tag) as RoomPanel;
 		panel.port = this.port;
 		if (this.voice) panel.voice = this.voice;
 		panel.t = this.t;
+		panel.onLeave = () => this.leave();
 		this.panel = panel;
-		void UIMaster.instance.showPanel(panel);
+		this.show(panel);
 	}
 
 	close(): void {
 		if (this.isOpen) void this.panel!.close();
-		this.panel = undefined;
+	}
+
+	/**
+	 * Ask the player whether to leave the room: for a host with company, whom to hand it to or
+	 * whether to close it. Their answer arrives at {@link RoomPort.leave}.
+	 */
+	leave(): void {
+		if (this.leaving?.isConnected || !this.port.inRoom()) return;
+		const panel = document.createElement(LeavePanel.tag) as LeavePanel;
+		panel.port = this.port;
+		panel.t = this.t;
+		this.leaving = panel;
+		this.show(panel);
+	}
+
+	/** A line of the game's own among the joined / left notices. Translated. */
+	say(text: string): void {
+		this.toasts.say(text);
 	}
 
 	toggle(): void {
@@ -112,12 +152,46 @@ export class RoomPanelController {
 
 	dispose(): void {
 		this.offChange();
+		window.removeEventListener('keydown', this.onKey);
 		this.close();
+		if (this.leaving) void this.leaving.close();
+		this.toasts.dispose();
 		this.showBadge(false);
 		this.voice?.dispose();
 	}
 
 	//internals=======================================================================
+
+	private show(panel: DguPanel): void {
+		this.keepMode(true);
+		void UIMaster.instance.showPanel(panel);
+	}
+
+	/**
+	 * A panel is driven by whoever reached for a controller; the match or lobby under it may be
+	 * reading one controller per player. Whatever mode it asks for meanwhile is what it gets back.
+	 */
+	private keepMode(opening = false): void {
+		if (this.panel && !this.panel.isConnected && !opening) this.panel = undefined;
+		if (this.leaving && !this.leaving.isConnected && !opening) this.leaving = undefined;
+		const cw = ControlWrap.getInstance();
+		if (opening || this.panel || this.leaving) {
+			if (cw.uiInputMode === UIInputMode.single) return;
+			this.modeBefore = cw.uiInputMode;
+			cw.uiInputMode = UIInputMode.single;
+		} else if (this.modeBefore !== undefined) {
+			// Another panel (a pause menu that came up meanwhile) is single-driver too.
+			if (!UIMaster.instance.hasPanel) cw.uiInputMode = this.modeBefore;
+			this.modeBefore = undefined;
+		}
+	}
+
+	private onKey = (e: KeyboardEvent): void => {
+		if (e.key !== 'Tab' || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+		if (!this.port.inRoom() || !this.tabKey?.() || isTyping(e.target)) return;
+		e.preventDefault();
+		this.toggle();
+	};
 
 	/**
 	 * Mirror the port's replicated state onto the voice engine, and drop peers who have gone.
@@ -127,10 +201,31 @@ export class RoomPanelController {
 	 * host whose own write has not round-tripped yet is not a special case anybody has to write.
 	 */
 	private sync(): void {
-		if (this.voice) this.voice.setAllowed(this.port.voiceAllowed());
-		const now = new Set(this.port.members().map((m) => m.id));
-		for (const id of this.knownPeers) if (!now.has(id)) this.voice?.forget(id);
-		this.knownPeers = now;
+		const members = this.port.inRoom() ? this.port.members() : [];
+		if (this.voice) {
+			this.voice.setAllowed(this.port.voiceAllowed());
+			this.voice.setHostMuted(new Set(members.filter((m) => this.port.hostMuted(m.id)).map((m) => m.id)));
+		}
+		const now = new Map(members.map((m) => [m.id, m.name]));
+		const before = this.known;
+		for (const id of before?.keys() ?? []) if (!now.has(id)) this.voice?.forget(id);
+		this.announce(before, members);
+		this.known = now.size ? now : null;
+		this.knownHost = members.find((m) => m.isHost)?.id ?? '';
+	}
+
+	/** Tell this player who came, who went and who runs the room now. */
+	private announce(before: ReadonlyMap<string, string> | null, members: readonly RoomMember[]): void {
+		const self = members.find((m) => m.isSelf);
+		// Just arrived, or just left: nothing happened to anybody else.
+		if (!before || !self || !before.has(self.id)) return;
+		const t = this.t;
+		const here = new Set(members.map((m) => m.id));
+		for (const m of members) if (!before.has(m.id)) this.toasts.say(t('{{who}} joined the room', { who: m.name }));
+		for (const [id, who] of before) if (!here.has(id)) this.toasts.say(t('{{who}} left the room', { who }));
+		const host = members.find((m) => m.isHost);
+		if (host && this.knownHost && host.id !== this.knownHost)
+			this.toasts.say(host.isSelf ? t('You are the host now') : t('{{who}} is the host now', { who: host.name }));
 	}
 
 	private showBadge(want: boolean): void {

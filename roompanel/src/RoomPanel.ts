@@ -1,22 +1,19 @@
 // The room panel: who is here, how well they are connected, and what the host can do about it.
 //
-// This is the promotion of what used to be a dev-only overlay in one game — raw DOM, mouse-only,
-// F8, honest about being a debug surface. Everything that made it dev-only is what changed: it is
-// a real `DguPanel`, so a gamepad and a keyboard drive every control on it (root AGENTS.md #13),
-// and it is opened by `info` from wherever you already are rather than by a function key nobody
-// outside the project knows about.
+// A real `DguPanel`, so a gamepad and a keyboard drive every control on it, opened by `info` from
+// wherever you already are.
 //
 // Two rules hold everywhere below:
 //
 //   · **A joiner sees, a host acts.** Names, ping and route are for everybody — "your opponent is
 //     being relayed" is the difference between thinking the game is bad and knowing the network
-//     is. Kick, hand over, tune, and the global voice switch exist only for the host, and are not
-//     drawn at all for anyone else. Not drawn-and-locked: a control that can never work here is
+//     is. Kick, hand over, mute for everyone, tune, and the global voice switch exist only for the
+//     host, and are not drawn at all for anyone else. Not drawn-and-locked: a control that can never work here is
 //     noise, unlike one that *could* work and currently cannot.
 //   · **Hiding follows capability, then role.** {@link RoomPowers} says what the transport can do
 //     at all; `isHost` says whether you may. Both, in that order, before a control exists.
 
-import { DguPanel, AlertPanel, register, html, repeat } from 'domgameui';
+import { DguPanel, AlertPanel, register, html, repeat, renderKeyText, hintGlyphCtx } from 'domgameui';
 import { NO, type Input } from 'controlwrap';
 import type { RoomMember, RoomPort, Translate } from './types';
 import type { VoiceChat, MicFault } from './voice/VoiceChat';
@@ -30,17 +27,25 @@ const MIC_ON = '🎤';
 const MIC_OFF = '🔇';
 const HEAR = '🔊';
 const DEAF = '🔇';
+const HOST_MUTE = '📢';
+const HOST_MUTED = '🚫';
 
 const id = (s: string) => s;
 
 export class RoomPanel extends DguPanel {
 	static readonly tag = 'rp-panel';
+	static readonly overGame = true;
 	static suspendOnExit = false;
 
 	/** Set as properties before `showPanel` — see {@link openRoomPanel}. */
 	declare port: RoomPort;
 	declare voice?: VoiceChat;
 	t: Translate = id;
+	/** Ask whether, and how, to leave the room. */
+	onLeave: () => void = () => {};
+
+	/** Who the room is being handed to, while it is. */
+	private handing = '';
 
 	private off: (() => void)[] = [];
 	private timer: ReturnType<typeof setInterval> | undefined;
@@ -106,10 +111,22 @@ export class RoomPanel extends DguPanel {
 
 	private async doTransfer(m: RoomMember): Promise<void> {
 		const t = this.t;
-		const ok = await AlertPanel.confirm(
-			html`${t('Make {{who}} the host? You will not be able to take it back.', { who: m.name })}`
-		).catch(() => false);
-		if (ok) this.port.transferHost(m.id);
+		const ok = await AlertPanel.confirm(html`${t('Make {{who}} the host?', { who: m.name })}`).catch(() => false);
+		if (!ok) return;
+		this.handing = m.name;
+		this.requestUpdate();
+		const problem = await this.port.transferHost(m.id).then(
+			() => '',
+			() => t('{{who}} could not take over the room. You are still the host.', { who: m.name })
+		);
+		this.handing = '';
+		this.requestUpdate();
+		if (problem) void AlertPanel.alert(html`${problem}`).catch(() => {});
+	}
+
+	private leave(): void {
+		void this.close();
+		this.onLeave();
 	}
 
 	//rendering=======================================================================
@@ -151,9 +168,17 @@ export class RoomPanel extends DguPanel {
 		const host = this.port.isHost();
 		const ping = m.isSelf ? '—' : m.pingMs === undefined ? '—' : `${m.pingMs} ms`;
 		const muted = !!v && v.isPeerMuted(m.id);
+		const silenced = this.port.hostMuted(m.id);
 		return html`<rp-row data-key=${m.id}>
 			<span class="rp-dot ${v?.speaking(m.id) ? 'on' : ''}"></span>
-			<span class="rp-name">${m.name}${m.isHost ? html` <span class="rp-tag">${t('Host')}</span>` : ''}</span>
+			<span class="rp-who">
+				<span class="rp-name"
+					>${m.name}${m.isHost ? html` <span class="rp-tag">${t('Host')}</span>` : ''}${
+						m.isSelf ? html` <span class="rp-tag">${t('You')}</span>` : ''
+					}</span
+				>
+				${this.playersOf(m)}
+			</span>
 			<span class="rp-num">${ping}</span>
 			<span class="rp-route">${this.routeLabel(m)}</span>
 			${v && m.isSelf ? this.micButton() : ''}
@@ -161,7 +186,7 @@ export class RoomPanel extends DguPanel {
 				v && !m.isSelf
 					? html`<rp-btn
 							data-icon
-							?lock=${!v.allowed}
+							?lock=${!v.allowed || silenced}
 							.help=${muted ? t('Muted for you only') : t('You can hear them')}
 							@callback=${() => v.togglePeerMuted(m.id)}
 							>${muted ? DEAF : HEAR}</rp-btn
@@ -169,8 +194,20 @@ export class RoomPanel extends DguPanel {
 					: ''
 			}
 			${
+				v && host && powers.voice && !m.isSelf
+					? html`<rp-btn
+							data-icon
+							?lock=${!v.allowed}
+							.on=${silenced}
+							.help=${silenced ? t('Muted for everyone') : t('Mute for everyone')}
+							@callback=${() => this.port.setHostMuted(m.id, !silenced)}
+							>${silenced ? HOST_MUTED : HOST_MUTE}</rp-btn
+						>`
+					: ''
+			}
+			${
 				host && powers.transferHost && !m.isSelf
-					? html`<rp-btn data-icon .help=${t('Make host')} @callback=${() => void this.doTransfer(m)}
+					? html`<rp-btn data-icon ?lock=${!!this.handing} .help=${t('Make host')} @callback=${() => void this.doTransfer(m)}
 							>👑</rp-btn
 						>`
 					: ''
@@ -189,10 +226,48 @@ export class RoomPanel extends DguPanel {
 		</rp-row>`;
 	}
 
+	private playersOf(m: RoomMember) {
+		const t = this.t;
+		if (!m.players && !m.status) return '';
+		return html`<span class="rp-players">
+			${m.status ? html`<span>${m.status}</span>` : ''}
+			${m.players && !m.players.length && !m.status ? html`<span>${t('Watching')}</span>` : ''}
+			${m.players?.map(
+				(p) =>
+					html`<span
+						>${p.color ? html`<i style="background:${p.color}"></i>` : ''}${p.name}${p.ready ? ' ✓' : ''}</span
+					>`
+			)}
+		</span>`;
+	}
+
+	/** What the icon buttons of the rows mean, for the ones this player has. */
+	private legend() {
+		const t = this.t;
+		const powers = this.port.powers();
+		const host = this.port.isHost();
+		if (!this.port.members().some((m) => !m.isSelf)) return '';
+		const marks = [
+			this.voice ? `${HEAR} ${t('Mute for you only')}` : '',
+			this.voice && host && powers.voice ? `${HOST_MUTE} ${t('Mute for everyone')}` : '',
+			host && powers.transferHost ? `👑 ${t('Make host')}` : '',
+			host && powers.kick ? `✕ ${t('Remove from the room')}` : '',
+		].filter(Boolean);
+		return marks.length ? html`<div class="rp-legend">${marks.map((m) => html`<span>${m}</span>`)}</div>` : '';
+	}
+
 	private tuningRows() {
 		const t = this.t;
 		const tune = this.port.tuning();
-		if (!tune || !this.port.isHost() || !this.port.powers().tuning) return '';
+		if (!tune || !this.port.powers().tuning) return '';
+		if (!this.port.isHost()) {
+			const show = (frames: number, auto: boolean) =>
+				auto ? (frames ? `${t('Auto')} (${frames})` : t('Auto')) : String(frames);
+			return html`<div class="rp-note">
+				${t('Delay frame')}: ${show(tune.inputDelay, tune.autoDelay)} · ${t('Predict frame')}:
+				${show(tune.rollbackFrames, tune.autoRollback)}
+			</div>`;
+		}
 		// A slider and its Auto box are two *rows*, not one row of two controls. A range slider
 		// answers left/right itself, so a cursor put beside one inside a horizontal container can
 		// never walk back out of it — the island root AGENTS.md #13 is about. Stacked, every
@@ -236,6 +311,7 @@ export class RoomPanel extends DguPanel {
 		if (!v) return '';
 		if (!v.supported) return t('Voice chat is not available in this build.');
 		if (!v.allowed) return t('The host has turned voice chat off for this room.');
+		if (v.silenced) return t('The host has muted you.');
 		switch (v.fault as MicFault | null) {
 			case 'denied':
 				return t('Microphone permission was refused. Allow it in your browser settings to talk.');
@@ -244,7 +320,7 @@ export class RoomPanel extends DguPanel {
 			case 'failed':
 				return t('The microphone could not be opened.');
 			default:
-				return t('Hold {{key}} to turn your microphone on and off.', { key: t('the info key') });
+				return t('Hold %info% to turn your microphone on and off.');
 		}
 	}
 
@@ -255,7 +331,9 @@ export class RoomPanel extends DguPanel {
 		const host = this.port.isHost();
 		const note = this.note();
 		return html`<div class="rp-head">
-				<span class="rp-title">${t('Room')}</span>
+				<span class="rp-title"
+					>${this.handing ? t('Handing the room to {{who}}…', { who: this.handing }) : t('Players in the room')}</span
+				>
 				${this.voice ? html`<span>${this.voice.micOn ? MIC_ON : MIC_OFF}</span>` : ''}
 			</div>
 			<div class="rp-body">
@@ -265,6 +343,7 @@ export class RoomPanel extends DguPanel {
 						(m) => m.id,
 						(m) => this.row(m)
 					)}
+					${this.legend()}
 					${
 						host && powers.voice && this.voice
 							? html`<div class="rp-sep"></div>
@@ -285,11 +364,12 @@ export class RoomPanel extends DguPanel {
 									></rp-btn>`
 								: ''
 						}
-						<rp-btn .label=${t('Close')} @callback=${() => void this.close()}></rp-btn>
+						<rp-btn .label=${t('Back')} @callback=${() => void this.close()}></rp-btn>
+						<rp-btn data-danger .label=${t('Leave the room')} @callback=${() => this.leave()}></rp-btn>
 					</rp-row>
 				</rp-list>
 			</div>
-			${note ? html`<div class="rp-note">${note}</div>` : ''}`;
+			${note ? html`<div class="rp-note">${renderKeyText(note, hintGlyphCtx())}</div>` : ''}`;
 	}
 }
 register(RoomPanel);

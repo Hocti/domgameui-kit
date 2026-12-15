@@ -21,7 +21,14 @@ import type { VoiceBackend } from './voice/backend';
  */
 export type PeerRoute = 'direct' | 'relay' | 'connecting' | 'unknown';
 
-/** One row of the roster. Already decoded: strings that are ready to draw, numbers that are numbers. */
+/** One person at a machine's controllers. */
+export type RoomPlayer = {
+	name: string;
+	/** Any CSS colour: the one the match draws this player in. */
+	color?: string;
+	ready?: boolean;
+};
+
 export type RoomMember = {
 	id: string;
 	name: string;
@@ -30,6 +37,13 @@ export type RoomMember = {
 	/** Round trip in ms. Undefined where there is nothing to measure yet, or for yourself. */
 	pingMs?: number;
 	route?: PeerRoute;
+	/**
+	 * Who plays at that machine — one machine may seat several. An empty list is a machine that
+	 * watches. Omit where the question has no answer yet.
+	 */
+	players?: readonly RoomPlayer[];
+	/** Where that machine is, when it is not where everybody else is: "Waiting for the next match". */
+	status?: string;
 };
 
 /**
@@ -42,9 +56,15 @@ export type RoomMember = {
  */
 export type RoomPowers = {
 	kick: boolean;
+	/** Also false for as long as the room cannot change hands, e.g. while a match runs. */
 	transferHost: boolean;
+	/** Why the room cannot change hands just now, for a host who is leaving it. Translated. */
+	transferHostNote?: string;
 	invite: boolean;
-	/** Input delay / rollback rows. False for a game that does not run rollback netcode. */
+	/**
+	 * Input delay / rollback rows: sliders for the host, one line to read for everyone else. False
+	 * for a game that does not run rollback netcode.
+	 */
 	tuning: boolean;
 	/** The host's global voice switch. False leaves every voice control out, including the badge. */
 	voice: boolean;
@@ -66,10 +86,10 @@ export type TuningPatch = Partial<Omit<TuningState, 'max'>>;
 /**
  * Everything the panel needs from the game, and nothing else.
  *
- * Nothing here may throw synchronously, and nothing returns a promise the panel waits on: a
- * button press asks, the room answers by changing, and the change arrives through
- * {@link onChange}. That is what makes the same panel correct on a transport that round-trips a
- * kick through a server and one that applies it locally.
+ * Nothing here may throw synchronously, and only {@link transferHost} is waited on: a button press
+ * asks, the room answers by changing, and the change arrives through {@link onChange}. That is what
+ * makes the same panel correct on a transport that round-trips a kick through a server and one
+ * that applies it locally.
  */
 export interface RoomPort {
 	/** False outside a room — the panel refuses to open and the mic badge is not drawn. */
@@ -86,8 +106,16 @@ export interface RoomPort {
 	 * the transport, so it is deliberately not modelled here.
 	 */
 	kick(id: string): void;
-	/** Hand the room over. The caller stops being host the moment the room says so, not before. */
-	transferHost(id: string): void;
+	/**
+	 * Hand the room over. Resolves once the other member is the host. Rejects when the room stays
+	 * where it is, with a `peer` on the error when the next host cannot reach that member.
+	 */
+	transferHost(id: string): Promise<void>;
+	/**
+	 * Leave the room and take this player wherever the game goes from there. For the host it closes
+	 * the room. The player has already been asked: see {@link RoomPanelController.leave}.
+	 */
+	leave(): void;
 	/** Open the transport's native invite surface, if it has one. */
 	invite(): void;
 
@@ -103,6 +131,11 @@ export interface RoomPort {
 	voiceAllowed(): boolean;
 	/** Host only. Ignored elsewhere; the panel does not draw the control for anyone else. */
 	setVoiceAllowed(on: boolean): void;
+
+	/** Has the host silenced this member for the whole room? Replicated, like the switch above. */
+	hostMuted(id: string): boolean;
+	/** Host only. */
+	setHostMuted(id: string, on: boolean): void;
 
 	/**
 	 * Fires when the roster, the host, the powers or the voice switch may have changed.
@@ -157,4 +190,9 @@ export type RoomPanelOpts = {
 	 * that was meant as a tap, short enough not to feel like a wait.
 	 */
 	holdFrames?: number;
+	/**
+	 * Open the panel on the keyboard's Tab too. Asked at each press: answer false where Tab has
+	 * another job, such as walking the tabs of a settings panel.
+	 */
+	tabKey?: () => boolean;
 };

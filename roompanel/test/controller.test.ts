@@ -8,10 +8,12 @@
 // that decision.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { UIMaster } from 'domgameui';
+import { ControlWrap, UIInputMode } from 'controlwrap';
 import { initRoomPanel, RoomPanelController } from '../src/controller';
 import type { RoomMember, RoomPort, VoiceTransport } from '../src/types';
 
 const HOLD = 10;
+const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 
 function fakePort(over: Partial<RoomPort> = {}): RoomPort {
 	const members: RoomMember[] = [
@@ -25,7 +27,10 @@ function fakePort(over: Partial<RoomPort> = {}): RoomPort {
 		members: () => members,
 		powers: () => ({ kick: true, transferHost: true, invite: false, tuning: false, voice: true }),
 		kick: () => {},
-		transferHost: () => {},
+		transferHost: async () => {},
+		leave: () => {},
+		hostMuted: () => false,
+		setHostMuted: () => {},
 		invite: () => {},
 		tuning: () => null,
 		setTuning: () => {},
@@ -45,8 +50,8 @@ const silentTransport: VoiceTransport = {
 
 /** `n` frames with `info` down, then one with it up — a whole press, as the game loop sees it. */
 function press(c: RoomPanelController, n: number): void {
-	for (let i = 0; i < n; i++) c.frame({ ui_pressing: ['info'] });
-	c.frame({ ui_pressing: [] });
+	for (let i = 0; i < n; i++) c.frame({ system: { ui_pressing: ['info'] } });
+	c.frame({ system: { ui_pressing: [] } });
 }
 
 describe('the info gesture', () => {
@@ -94,12 +99,95 @@ describe('the info gesture', () => {
 		expect(c.isOpen).toBe(true);
 
 		here = false; // kicked, or the host closed the room
-		c.frame({ ui_pressing: [] });
+		c.frame({ system: { ui_pressing: [] } });
 		expect(c.isOpen).toBe(false);
 		expect(c.voice!.micOn).toBe(false);
 
 		// …and it stays shut: `info` outside a room means nothing.
 		press(c, 1);
 		expect(c.isOpen).toBe(false);
+	});
+
+	it('opens from a controller the system channel does not hear, as during a match', () => {
+		c.frame({ system: { ui_pressing: [] }, player: { 101: { ui_pressing: ['info'] } } });
+		c.frame({ system: { ui_pressing: [] }, player: { 101: { ui_pressing: [] } } });
+		expect(c.isOpen).toBe(true);
+	});
+
+	it('opens on Tab where the game lets it, and only there', () => {
+		let free = false;
+		c.dispose();
+		c = initRoomPanel({ room: fakePort(), holdFrames: HOLD, tabKey: () => free });
+		const tab = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', cancelable: true }));
+		tab();
+		expect(c.isOpen).toBe(false);
+		free = true;
+		tab();
+		expect(c.isOpen).toBe(true);
+	});
+
+	it('takes one driver while it is open and gives the match its input mode back', async () => {
+		const cw = ControlWrap.getInstance();
+		cw.uiInputMode = UIInputMode.multi;
+		press(c, 1);
+		expect(cw.uiInputMode).toBe(UIInputMode.single);
+		// The match starts behind the panel and asks for its own mode.
+		cw.uiInputMode = UIInputMode.multi;
+		c.frame({});
+		expect(cw.uiInputMode).toBe(UIInputMode.single);
+		press(c, 1);
+		await tick();
+		c.frame({});
+		expect(cw.uiInputMode).toBe(UIInputMode.multi);
+		cw.uiInputMode = UIInputMode.single;
+	});
+});
+
+describe('what a player is told about the room', () => {
+	let root: HTMLDivElement;
+	let c: RoomPanelController;
+	let room: { me: string; members: RoomMember[] } | null = null;
+	let changed = () => {};
+
+	const member = (id: string, isHost = false): RoomMember => ({ id, name: id, isSelf: id === 'me', isHost });
+	const toasts = () => [...document.querySelectorAll('.rp-toasts div')].map((d) => d.textContent);
+
+	beforeEach(() => {
+		root = document.createElement('div');
+		document.body.appendChild(root);
+		UIMaster.create(root);
+		room = null;
+		c = initRoomPanel({
+			room: fakePort({
+				inRoom: () => room !== null,
+				members: () => room?.members ?? [],
+				onChange: (cb) => {
+					changed = cb;
+					return () => {};
+				},
+			}),
+		});
+	});
+
+	afterEach(() => {
+		c.dispose();
+		root.remove();
+		UIMaster._resetForTest();
+	});
+
+	it('says who came, who went and who runs the room now, and nothing about arriving itself', () => {
+		room = { me: 'me', members: [member('bob', true), member('me')] };
+		changed();
+		expect(toasts()).toEqual([]);
+		room.members = [member('bob', true), member('me'), member('cat')];
+		changed();
+		room.members = [member('me', true), member('cat')];
+		changed();
+		expect(toasts()).toEqual(['{{who}} joined the room', '{{who}} left the room', 'You are the host now']);
+		room = null;
+		c.frame({});
+		room = { me: 'me', members: [member('dan', true), member('me')] };
+		changed();
+		expect(toasts()).toHaveLength(3);
 	});
 });

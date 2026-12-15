@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { VoiceChat } from '../src/voice/VoiceChat';
+import { encodeVoicePacket } from '../src/voice/packet';
 import type { VoiceBackend } from '../src/voice/backend';
 import type { VoiceTransport } from '../src/types';
 
@@ -55,5 +56,48 @@ describe('VoiceChat — the microphone across a pending start', () => {
 		await first;
 		expect(chat.micOn).toBe(false);
 		expect(calls.stop).toBeGreaterThan(0);
+	});
+});
+
+describe('VoiceChat — somebody the host has silenced', () => {
+	it('is played by nobody, and cannot open their own microphone until let back', async () => {
+		let deliver: (from: string, data: Uint8Array) => void = () => {};
+		const heard: string[] = [];
+		const backend: VoiceBackend = {
+			supported: true,
+			level: 0,
+			startMic: async () => {},
+			stopMic: () => {},
+			decode: (from) => void heard.push(from),
+			forget: () => {},
+			dispose: () => {},
+		};
+		const chat = new VoiceChat(
+			{
+				...transport,
+				onPacket: (cb) => {
+					deliver = cb;
+					return () => {};
+				},
+			},
+			backend
+		);
+		const packet = (seq: number) => encodeVoicePacket(seq, [new Uint8Array([1, 2, 3])], 1200)!;
+		chat.setHostMuted(new Set(['loud']));
+		deliver('loud', packet(1));
+		deliver('quiet', packet(1));
+		expect(heard).toEqual(['quiet']);
+
+		await chat.setMic(true);
+		expect(chat.micOn).toBe(true);
+		chat.setHostMuted(new Set(['me']));
+		expect(chat.micOn).toBe(false);
+		await chat.setMic(true);
+		expect(chat.micOn).toBe(false);
+		chat.setHostMuted(new Set());
+		await chat.setMic(true);
+		expect(chat.micOn).toBe(true);
+		deliver('loud', packet(2));
+		expect(heard).toEqual(['quiet', 'loud']);
 	});
 });
