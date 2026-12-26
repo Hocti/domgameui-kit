@@ -8,6 +8,7 @@
 // that would reject.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { UIMaster } from 'domgameui';
+import { RpBtn, RpTalk } from '../src/controls';
 import { initRoomPanel, RoomPanelController } from '../src/controller';
 import { encodeVoicePacket } from '../src/voice/packet';
 import type { RoomMember, RoomPort, RoomPowers } from '../src/types';
@@ -99,6 +100,46 @@ describe('the room panel', () => {
 	it('draws nothing the transport cannot do, even for the host', async () => {
 		await open(port({ host: true, powers: { transferHost: false } }));
 		expect(otherRowButtons()).toEqual(['✕']);
+	});
+
+	it('offers attention and private speech only on other members and ends a held confirm on release', async () => {
+		const sendAttention = vi.fn();
+		const stopMic = vi.fn();
+		c = initRoomPanel({
+			room: port({ host: false }),
+			voice: {
+				selfId: 'me',
+				maxBytes: 1200,
+				send: () => {},
+				sendAttention,
+				onPacket: () => () => {},
+			},
+			voiceBackend: {
+				supported: true,
+				level: 0,
+				startMic: async () => {},
+				stopMic,
+				decode: () => {},
+				forget: () => {},
+				dispose: () => {},
+			},
+		});
+		c.open();
+		await tick();
+		const buttons = [...document.querySelectorAll<RpBtn>('rp-btn')];
+		expect(buttons.find((button) => button.help === 'Send notification sound')?.doPress()).toBe(true);
+		expect(sendAttention).toHaveBeenCalledExactlyOnceWith('them');
+		expect(document.querySelector('rp-row[data-key="me"] rp-talk')).toBeNull();
+
+		const talk = document.querySelector<RpTalk>('rp-row[data-key="them"] rp-talk')!;
+		UIMaster.instance.setActiveComponent(talk);
+		UIMaster.instance.sendUITap('confirm');
+		await tick();
+		c.frame({ ui: { ui_pressing: ['confirm'] } });
+		expect(c.voice?.micOn).toBe(true);
+		c.frame({ ui: { ui_pressing: [] } });
+		expect(c.voice?.micOn).toBe(false);
+		expect(stopMic).toHaveBeenCalledOnce();
 	});
 
 	it('offers no voice controls when the game asked for none', async () => {

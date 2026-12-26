@@ -6,10 +6,11 @@
 // holding `info` to open your microphone would flash a panel open in front of you every time. The
 // controller therefore counts `ui_pressing` and decides on release, and these pin both halves of
 // that decision.
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { UIMaster } from 'domgameui';
 import { ControlWrap, UIInputMode } from 'controlwrap';
 import { initRoomPanel, RoomPanelController } from '../src/controller';
+import { RoomSounds } from '../src/RoomSounds';
 import type { Departure, RoomMember, RoomPort, VoiceTransport } from '../src/types';
 
 const HOLD = 10;
@@ -114,6 +115,39 @@ describe('the info gesture', () => {
 		expect(c.isOpen).toBe(true);
 	});
 
+	it('enables team voice with human allies and opponents and resets it in the lobby', () => {
+		const member = (id: string, ...teams: number[]): RoomMember => ({
+			id,
+			name: id,
+			isSelf: id === 'me',
+			isHost: id === 'me',
+			players: teams.map((team) => ({ name: id, team })),
+		});
+		let members = [member('me', 1), member('ally', 1)];
+		let changed = () => {};
+		c.dispose();
+		c = initRoomPanel({
+			room: fakePort({
+				members: () => members,
+				onChange: (cb) => {
+					changed = cb;
+					return () => {};
+				},
+			}),
+			voice: silentTransport,
+		});
+		expect(c.voice?.teamAvailable).toBe(false);
+		members.push(member('opponent', 2));
+		changed();
+		expect(c.voice?.teamAvailable).toBe(true);
+		c.voice?.setTeamOnly(true);
+		expect(c.voice?.teamOnly).toBe(true);
+		members = [member('me'), member('ally'), member('opponent')];
+		changed();
+		expect(c.voice?.teamAvailable).toBe(false);
+		expect(c.voice?.teamOnly).toBe(false);
+	});
+
 	it('opens on Tab where the game lets it, and only there', () => {
 		let free = false;
 		c.dispose();
@@ -192,6 +226,22 @@ describe('what a player is told about the room', () => {
 		room = { me: 'me', members: [member('dan', true), member('me')] };
 		changed();
 		expect(toasts()).toHaveLength(3);
+	});
+
+	it('plays different sounds from roster events without a frame or an open panel', () => {
+		const play = vi.spyOn(RoomSounds.prototype, 'play').mockImplementation(() => {});
+		try {
+			room = { me: 'me', members: [member('me', true)] };
+			changed();
+			expect(play).not.toHaveBeenCalled();
+			room.members.push(member('friend'));
+			changed();
+			room.members.pop();
+			changed();
+			expect(play.mock.calls).toEqual([['join'], ['leave']]);
+		} finally {
+			play.mockRestore();
+		}
 	});
 
 	it('tells leaving from losing the connection and from being removed', () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { VoiceChat } from '../src/voice/VoiceChat';
-import { encodeVoicePacket } from '../src/voice/packet';
+import { decodeVoicePacket, encodeVoicePacket } from '../src/voice/packet';
 import type { VoiceBackend } from '../src/voice/backend';
 import type { VoiceTransport } from '../src/types';
 
@@ -114,5 +114,65 @@ describe('VoiceChat — somebody the host has silenced', () => {
 		expect(chat.micOn).toBe(true);
 		deliver('loud', packet(2));
 		expect(heard).toEqual(['quiet', 'loud']);
+	});
+});
+
+describe('VoiceChat — changing the voice audience', () => {
+	function routing() {
+		const sent: { to: string; frames: number[] }[] = [];
+		let encode: (frame: Uint8Array) => void = () => {};
+		const backend = {
+			...slowBackend().backend,
+			startMic: async (sink: typeof encode) => {
+				encode = sink;
+			},
+		};
+		const chat = new VoiceChat(
+			{
+				...transport,
+				send: (to, packet) => {
+					sent.push({ to, frames: decodeVoicePacket(packet)!.frames.map((frame) => frame[0]!) });
+				},
+			},
+			backend
+		);
+		return { chat, sent, frame: (n: number) => encode(Uint8Array.of(n)) };
+	}
+
+	it('sends held speech exclusively to its recipient and drops partial packets across route changes', async () => {
+		const { chat, sent, frame } = routing();
+		await chat.setMic(true);
+		chat.setTeam(['ally']);
+		chat.setTeamOnly(true);
+		frame(1);
+		expect(chat.talkTo('other')).toBe(true);
+		frame(2);
+		frame(3);
+		frame(4);
+		chat.stopTalkingTo('other');
+		frame(5);
+		frame(6);
+		chat.setTeam([]);
+		frame(7);
+		frame(8);
+		expect(chat.teamOnly).toBe(false);
+		expect(sent).toEqual([
+			{ to: 'other', frames: [2, 3] },
+			{ to: 'ally', frames: [5, 6] },
+			{ to: 'all', frames: [7, 8] },
+		]);
+	});
+
+	it('stops sending on release when the microphone was only opened for the hold', async () => {
+		const { chat, sent, frame } = routing();
+		expect(chat.talkTo('other')).toBe(true);
+		await Promise.resolve();
+		frame(1);
+		frame(2);
+		chat.stopTalkingTo('other');
+		frame(3);
+		frame(4);
+		expect(chat.micOn).toBe(false);
+		expect(sent).toEqual([{ to: 'other', frames: [1, 2] }]);
 	});
 });

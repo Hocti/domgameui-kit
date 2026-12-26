@@ -12,14 +12,14 @@
 //   · **Hiding follows capability, then role.** {@link RoomPowers} says what the transport can do
 //     at all; `isHost` says whether you may. Both, in that order, before a control exists.
 
-import { DguPanel, AlertPanel, register, html, repeat, renderKeyText, hintGlyphCtx } from 'domgameui';
+import { DguPanel, AlertPanel, UIMaster, register, html, repeat, renderKeyText, hintGlyphCtx } from 'domgameui';
 import { NO, type Input } from 'controlwrap';
 import type { RoomMember, RoomPort, Translate } from './types';
 import type { VoiceChat, MicFault } from './voice/VoiceChat';
 import { ensureStyle } from './style';
 import type { VoiceMeter } from './VoiceMeter';
 import './VoiceMeter';
-import './controls';
+import { RpTalk } from './controls';
 
 /** How often the numbers that move by themselves — ping, the TURN mark, the tuner's own output — refresh. */
 const POLL_MS = 500;
@@ -44,6 +44,7 @@ export class RoomPanel extends DguPanel {
 	t: Translate = id;
 	/** Ask whether, and how, to leave the room. */
 	onLeave: () => void = () => {};
+	onAttention?: (id: string) => void;
 
 	/** Who the room is being handed to, while it is. */
 	private handing = '';
@@ -81,7 +82,12 @@ export class RoomPanel extends DguPanel {
 	}
 
 	/** Called every rendered frame: how loud everyone is. */
-	frame(): void {
+	frame(confirmHeld = false): void {
+		const uim = UIMaster.instance;
+		for (const button of this.querySelectorAll<RpTalk>(RpTalk.tag)) {
+			if (uim.activeRoot !== this || button.lock) button.release();
+			else if (!confirmHeld || uim.activeComponent !== button) button.releaseConfirm();
+		}
 		if (!this.voice) return;
 		for (const meter of this.querySelectorAll<VoiceMeter>('rp-meter')) meter.update(this.voice.levelOf(meter.peer));
 	}
@@ -170,6 +176,33 @@ export class RoomPanel extends DguPanel {
 				${this.playersOf(m)}
 			</span>
 			<span class="rp-num">${m.reconnecting ? t('Reconnecting…') : ping}</span>
+			${
+				!m.isSelf && this.onAttention
+					? html`<rp-btn
+							data-icon
+							?lock=${m.reconnecting}
+							.help=${t('Send notification sound')}
+							@callback=${() => this.onAttention?.(m.id)}
+							>🔔</rp-btn
+						>`
+					: ''
+			}
+			${
+				v && !m.isSelf
+					? html`<rp-talk
+							data-icon
+							?lock=${!v.supported || !v.allowed || v.silenced || m.reconnecting}
+							.help=${t('Hold to talk privately')}
+							.begin=${() =>
+					this.port
+						.members()
+						.some((member) => member.id === m.id && !member.isSelf && !member.reconnecting) &&
+					v.talkTo(m.id)}
+							.end=${() => v.stopTalkingTo(m.id)}
+							>🎙</rp-talk
+						>`
+					: ''
+			}
 			${v ? html`<rp-meter .peer=${m.id}></rp-meter>` : ''} ${v && m.isSelf ? this.micButton() : ''}
 			${
 				v && !m.isSelf
@@ -241,6 +274,8 @@ export class RoomPanel extends DguPanel {
 		const host = this.port.isHost();
 		if (!this.port.members().some((m) => !m.isSelf)) return '';
 		const marks = [
+			this.onAttention ? `🔔 ${t('Send notification sound')}` : '',
+			this.voice ? `🎙 ${t('Hold to talk privately')}` : '',
 			this.voice ? `${HEAR} ${t('Mute for you only')}` : '',
 			this.voice && host && powers.voice ? `${HOST_MUTE} ${t('Mute for everyone')}` : '',
 			host && powers.transferHost ? `👑 ${t('Make host')}` : '',
@@ -337,6 +372,16 @@ export class RoomPanel extends DguPanel {
 						(m) => this.row(m)
 					)}
 					${this.legend()}
+					${
+						this.voice?.teamAvailable
+							? html`<rp-check
+									?lock=${!this.voice.allowed}
+									.label=${this.voice.teamOnly ? t('Voice channel: Team only') : t('Voice channel: Everyone')}
+									.value=${this.voice.teamOnly}
+									@callback=${(e: CustomEvent) => this.voice?.setTeamOnly(e.detail.value as boolean)}
+								></rp-check>`
+							: ''
+					}
 					${
 						host && powers.voice && this.voice
 							? html`<div class="rp-sep"></div>

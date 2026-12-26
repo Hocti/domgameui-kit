@@ -20,6 +20,8 @@ export type RoomPlayer = {
 	name: string;
 	/** Any CSS colour: the one the match draws this player in. */
 	color?: string;
+	/** Team of this human seat during an active team match. */
+	team?: string | number;
 	ready?: boolean;
 };
 
@@ -163,6 +165,8 @@ export interface VoiceTransport {
 	/** Hard cap on one datagram. The encoder packs frames to fit and never exceeds it. */
 	maxBytes: number;
 	send(to: 'all' | string, data: Uint8Array): void;
+	/** Send a room attention signal to one member using reliable delivery. */
+	sendAttention?(to: string): void;
 	onPacket(cb: (from: string, data: Uint8Array) => void): () => void;
 }
 
@@ -170,6 +174,8 @@ export interface VoiceTransport {
 export type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
 export type RoomPanelOpts = {
+	/** Notification volume from 0 to 1. */
+	noticeVolume?: () => number;
 	room: RoomPort;
 	/** Omit to build the panel with no voice chat at all — roster and host controls only. */
 	voice?: VoiceTransport;

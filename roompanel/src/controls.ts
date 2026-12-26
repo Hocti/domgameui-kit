@@ -9,7 +9,18 @@
 //
 // They exist only for this panel. Nothing here is exported as a general-purpose widget.
 
-import { DguButton, DguCheckBox, DguRangeSlider, DguListContainer, DguHoriContainer, register, html } from 'domgameui';
+import {
+	DguButton,
+	DguCheckBox,
+	DguRangeSlider,
+	DguListContainer,
+	DguHoriContainer,
+	UIMaster,
+	register,
+	html,
+} from 'domgameui';
+
+import { YES, type Input } from 'controlwrap';
 
 /** A row of the roster or of the tuning block: horizontal cursor movement between its controls. */
 export class RpRow extends DguHoriContainer {
@@ -30,7 +41,7 @@ export class RpList extends DguListContainer {
 register(RpList);
 
 export class RpBtn extends DguButton {
-	static readonly tag = 'rp-btn';
+	static readonly tag: string = 'rp-btn';
 	/** Draw the button as pressed-in without it being the cursor's — a mic that is *on*. */
 	declare on: boolean;
 	static observedAttributes = [...DguButton.observedAttributes, 'on'];
@@ -43,6 +54,71 @@ export class RpBtn extends DguButton {
 	}
 }
 register(RpBtn);
+
+export class RpTalk extends RpBtn {
+	static readonly tag: string = 'rp-talk';
+	declare begin: () => boolean;
+	declare end: () => void;
+	private heldBy: 'confirm' | 'pointer' | undefined;
+
+	connectedCallback(): void {
+		super.connectedCallback();
+		window.addEventListener('blur', this.release);
+	}
+
+	disconnectedCallback(): void {
+		this.release();
+		window.removeEventListener('blur', this.release);
+		super.disconnectedCallback();
+	}
+
+	protected firstUpdated(): void {
+		this.addEventListener('pointerdown', (event) => {
+			if (event.button !== 0 || !this.start('pointer')) return;
+			this.setPointerCapture(event.pointerId);
+		});
+		this.addEventListener('pointerup', this.releasePointer);
+		this.addEventListener('pointercancel', this.releasePointer);
+		this.addEventListener('lostpointercapture', this.releasePointer);
+	}
+
+	protected get pressOnTap(): boolean {
+		return false;
+	}
+
+	captureInput(input: Input): boolean {
+		if (!YES(input)) return super.captureInput(input);
+		this.start('confirm');
+		return true;
+	}
+
+	private start(by: 'confirm' | 'pointer'): boolean {
+		if (this.heldBy || this.lock || this.unselectable || !UIMaster.instance.activeRoot?.contains(this))
+			return false;
+		if (!this.begin()) return false;
+		this.heldBy = by;
+		this.on = true;
+		this.requestUpdate();
+		return true;
+	}
+
+	releaseConfirm(): void {
+		if (this.heldBy === 'confirm') this.release();
+	}
+
+	private releasePointer = (): void => {
+		if (this.heldBy === 'pointer') this.release();
+	};
+
+	release = (): void => {
+		if (!this.heldBy) return;
+		this.heldBy = undefined;
+		this.end();
+		this.on = false;
+		this.requestUpdate();
+	};
+}
+register(RpTalk);
 
 export class RpCheck extends DguCheckBox {
 	static readonly tag = 'rp-check';

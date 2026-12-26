@@ -38,6 +38,53 @@ export class VoiceChat {
 	private readonly backend: VoiceBackend;
 	private readonly offPacket: () => void;
 
+	private direct: string | null = null;
+	private team: readonly string[] = [];
+	private _teamOnly = false;
+	private openMic = false;
+
+	get teamAvailable(): boolean {
+		return this.team.length > 0;
+	}
+
+	get teamOnly(): boolean {
+		return this._teamOnly;
+	}
+
+	setTeam(peers: readonly string[]): void {
+		if (peers.length === this.team.length && peers.every((id) => this.team.includes(id))) return;
+		this.team = peers;
+		if (!peers.length) this._teamOnly = false;
+		this.resetRoute();
+		this.emit();
+	}
+
+	setTeamOnly(on: boolean): void {
+		this._teamOnly = on && this.teamAvailable;
+		this.resetRoute();
+		this.emit();
+	}
+
+	talkTo(peer: string): boolean {
+		if (this.direct || !this.supported || !this._allowed || this.silenced) return false;
+		this.direct = peer;
+		this.resetRoute();
+		void this.captureMic(true);
+		return true;
+	}
+
+	stopTalkingTo(peer: string): void {
+		if (peer !== this.direct) return;
+		this.direct = null;
+		this.resetRoute();
+		if (!this.openMic) void this.setMic(false);
+	}
+
+	private resetRoute(): void {
+		this.pending = [];
+		this.backend.resetCapture?.();
+	}
+
 	private pending: Uint8Array[] = [];
 	private seq = 0;
 	private _mic = false;
@@ -51,10 +98,14 @@ export class VoiceChat {
 
 	constructor(
 		private readonly transport: VoiceTransport,
-		backend?: VoiceBackend
+		backend?: VoiceBackend,
+		onAttention?: (from: string) => void
 	) {
 		this.backend = backend ?? new WebCodecsVoiceBackend();
-		this.offPacket = transport.onPacket((from, data) => this.onPacket(from, data));
+		this.offPacket = transport.onPacket((from, data) => {
+			if (data.length === 1 && data[0] === 0) onAttention?.(from);
+			else this.onPacket(from, data);
+		});
 	}
 
 	/** True when this build can do voice at all. False leaves every control locked, with a reason. */
@@ -97,8 +148,15 @@ export class VoiceChat {
 	 * Awaiting is optional: the panel does not, because the answer may be a dialog the player
 	 * leaves open, and a UI frozen behind it is worse than a button that turns green late.
 	 */
-	async setMic(on: boolean): Promise<void> {
-		if (on && !this.supported) return this.fail('unsupported');
+	setMic(on: boolean): Promise<void> {
+		if (on && !this.supported) return Promise.resolve(this.fail('unsupported'));
+		if (on && (!this._allowed || this.silenced)) return Promise.resolve();
+		this.openMic = on;
+		if (!on) this.direct = null;
+		return this.captureMic(on);
+	}
+
+	private async captureMic(on: boolean): Promise<void> {
 		if (on === this._mic && !this.starting) return;
 		if (!on) {
 			this.micGeneration++; // overtakes a start still in flight — see below
@@ -116,7 +174,9 @@ export class VoiceChat {
 		this.starting = true;
 		const mine = this.micGeneration;
 		try {
-			await this.backend.startMic((frame) => this.onEncoded(frame));
+			await this.backend.startMic((frame) => {
+				if (mine === this.micGeneration) this.onEncoded(frame);
+			});
 			// Turned off (by the player, or by the host muting the room) while the start was in
 			// flight. That stop already tore the capture down; claiming the mic is on would show a
 			// live badge over a microphone nobody is reading.
@@ -124,15 +184,19 @@ export class VoiceChat {
 			this._mic = true;
 			this._fault = null;
 		} catch (err) {
-			if (mine === this.micGeneration) this.fail(faultOf(err));
+			if (mine === this.micGeneration) {
+				this.openMic = false;
+				this.fail(faultOf(err));
+			}
 		} finally {
 			this.starting = false;
 			this.emit();
+			if (mine !== this.micGeneration && (this.openMic || this.direct)) void this.captureMic(true);
 		}
 	}
 
 	toggleMic(): void {
-		void this.setMic(!this._mic);
+		void this.setMic(!this.openMic);
 	}
 
 	/**
@@ -184,6 +248,7 @@ export class VoiceChat {
 
 	/** Called when a peer leaves, so their decoder and scheduling cursor go with them. */
 	forget(id: string): void {
+		this.stopTalkingTo(id);
 		this.backend.forget(id);
 		this.lastSeq.delete(id);
 		this.playback.forget(id);
@@ -191,6 +256,9 @@ export class VoiceChat {
 
 	dispose(): void {
 		this.offPacket();
+		this.micGeneration++;
+		this.openMic = false;
+		this.direct = null;
 		this._mic = false;
 		this.backend.dispose();
 		this.playback.dispose();
@@ -200,13 +268,17 @@ export class VoiceChat {
 	//capture side===================================================================
 
 	private onEncoded(frame: Uint8Array): void {
+		if ((!this.openMic && !this.direct) || !this._allowed || this.silenced) return;
 		this.pending.push(frame);
 		if (this.pending.length < FRAMES_PER_PACKET) return;
-		const packet = encodeVoicePacket(this.seq, this.pending, this.transport.maxBytes);
+		const packet = encodeVoicePacket(this.seq, this.pending, this.transport.maxBytes, this.direct !== null);
 		this.pending = [];
 		if (!packet) return;
 		this.seq = (this.seq + 1) & 0xffff;
-		this.transport.send('all', packet);
+		if (this.direct) this.transport.send(this.direct, packet);
+		else if (this.teamOnly) {
+			for (const id of this.team) this.transport.send(id, packet);
+		} else this.transport.send('all', packet);
 	}
 
 	//receive side===================================================================
@@ -214,7 +286,7 @@ export class VoiceChat {
 	private onPacket(from: string, data: Uint8Array): void {
 		if (!this._allowed || this.hostMuted.has(from) || from === this.transport.selfId) return;
 		const packet = decodeVoicePacket(data);
-		if (!packet) return;
+		if (!packet || (this.teamOnly && !packet.direct && !this.team.includes(from))) return;
 		// A packet older than one already played cannot be inserted into a decoded stream, and
 		// there is nothing useful to do with it — see voice/packet.ts.
 		const last = this.lastSeq.get(from);

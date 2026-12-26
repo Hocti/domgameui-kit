@@ -35,6 +35,12 @@ class RpMicProcessor extends AudioWorkletProcessor {
 		this.at = 0;
 		this.pos = 0;
 		this.prev = 0;
+		this.port.onmessage = ({ data }) => {
+			this.at = 0;
+			this.pos = 0;
+			this.prev = 0;
+			this.port.postMessage(data);
+		};
 	}
 	process(inputs) {
 		const ch = inputs[0] && inputs[0][0];
@@ -73,6 +79,7 @@ export class MicCapture {
 	private moduleUrl: string | undefined;
 	/** Bumped by every {@link stop}, so a `start` still awaiting knows it has been overtaken. */
 	private generation = 0;
+	private captureEpoch = 0;
 
 	constructor(private readonly onFrame: (pcm: Float32Array) => void) {}
 
@@ -115,9 +122,17 @@ export class MicCapture {
 			numberOfOutputs: 0,
 			processorOptions: { frameSize: VOICE_FRAME_SAMPLES, frameRate: VOICE_SAMPLE_RATE },
 		});
-		this.node.port.onmessage = (ev: MessageEvent) => this.onFrame(ev.data as Float32Array);
+		let frameEpoch = this.captureEpoch;
+		this.node.port.onmessage = ({ data }: MessageEvent<number | Float32Array>) => {
+			if (typeof data === 'number') frameEpoch = data;
+			else if (frameEpoch === this.captureEpoch) this.onFrame(data);
+		};
 		this.source = this.ctx.createMediaStreamSource(this.stream);
 		this.source.connect(this.node);
+	}
+
+	resetFrames(): void {
+		this.node?.port.postMessage(++this.captureEpoch);
 	}
 
 	/** Stops the tracks as well as the graph — the browser's "recording" indicator is a promise. */

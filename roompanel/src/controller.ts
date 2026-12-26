@@ -23,6 +23,7 @@ import { RoomPanel } from './RoomPanel';
 import { LeavePanel } from './LeavePanel';
 import { Toasts } from './Toasts';
 import { MicBadge } from './MicBadge';
+import { RoomSounds } from './RoomSounds';
 import { VoiceChat } from './voice/VoiceChat';
 
 const INFO = 'info';
@@ -31,7 +32,7 @@ const DEFAULT_HOLD_FRAMES = 24;
 type Pressing = { ui_pressing: readonly string[] };
 
 /** The part of controlwrap's `InputGroup` that matters here. */
-export type FrameInputs = { system?: Pressing; player?: Readonly<Record<number, Pressing>> };
+export type FrameInputs = { ui?: Pressing; system?: Pressing; player?: Readonly<Record<number, Pressing>> };
 
 function isTyping(target: EventTarget | null): boolean {
 	return target instanceof Element && !!target.closest('textarea, input:not([type=range], [type=checkbox])');
@@ -56,13 +57,33 @@ export class RoomPanelController {
 	private holdFired = false;
 	/** Who was here when the room last changed, by id; null outside a room. */
 	private known: Map<string, string> | null = null;
+	private readonly sendAttention?: (id: string) => void;
+	private readonly sounds: RoomSounds;
+	private readonly attentionAt = new Map<string, number>();
+	private nextAttention = 0;
 	private knownHost = '';
 
 	constructor(opts: RoomPanelOpts) {
 		this.port = opts.room;
 		this.t = opts.t ?? ((s) => s);
 		this.holdFrames = opts.holdFrames ?? DEFAULT_HOLD_FRAMES;
-		this.voice = opts.voice ? new VoiceChat(opts.voice, opts.voiceBackend) : null;
+		this.sounds = new RoomSounds(opts.noticeVolume ?? (() => 0.8));
+		this.voice = opts.voice
+			? new VoiceChat(opts.voice, opts.voiceBackend, (from) => {
+					const now = performance.now();
+					if (now < this.nextAttention || !this.isOtherMember(from)) return;
+					this.nextAttention = now + 1500;
+					this.sounds.play('attention');
+				})
+			: null;
+		if (opts.voice?.sendAttention) {
+			this.sendAttention = (id) => {
+				const now = performance.now();
+				if (!this.isOtherMember(id) || now < (this.attentionAt.get(id) ?? 0)) return;
+				this.attentionAt.set(id, now + 3000);
+				opts.voice?.sendAttention?.(id);
+			};
+		}
 		this.tabKey = opts.tabKey;
 		if (this.tabKey) window.addEventListener('keydown', this.onKey);
 		this.offChange = this.port.onChange(() => this.sync());
@@ -95,7 +116,7 @@ export class RoomPanelController {
 		}
 		this.showBadge(!!this.voice && this.port.powers().voice);
 		this.badge?.update(!!this.voice?.micOn, this.voice?.level ?? 0);
-		this.panel?.frame();
+		this.panel?.frame(inputs.ui?.ui_pressing.includes('confirm') ?? false);
 
 		const held = [inputs.system, ...Object.values(inputs.player ?? {})].some((ip) =>
 			ip?.ui_pressing.includes(INFO)
@@ -122,6 +143,8 @@ export class RoomPanelController {
 		if (this.voice) panel.voice = this.voice;
 		panel.t = this.t;
 		panel.onLeave = () => this.leave();
+		const sendAttention = this.sendAttention;
+		if (sendAttention) panel.onAttention = sendAttention;
 		this.panel = panel;
 		this.show(panel);
 	}
@@ -161,6 +184,7 @@ export class RoomPanelController {
 		this.toasts.dispose();
 		this.showBadge(false);
 		this.voice?.dispose();
+		this.sounds.dispose();
 	}
 
 	//internals=======================================================================
@@ -203,15 +227,35 @@ export class RoomPanelController {
 	 * replicated room data, so everybody including the host learns about it the same way, and a
 	 * host whose own write has not round-tripped yet is not a special case anybody has to write.
 	 */
+	private isOtherMember(id: string): boolean {
+		return this.port.inRoom() && this.port.members().some((m) => m.id === id && !m.isSelf && !m.reconnecting);
+	}
+
+	private teammates(members: readonly RoomMember[]): string[] {
+		const teams = (m: RoomMember) => new Set(m.players?.flatMap((p) => (p.team === undefined ? [] : [p.team])));
+		const self = members.find((m) => m.isSelf);
+		const own = self && teams(self);
+		if (own?.size !== 1) return [];
+		const [team] = own;
+		const others = members.filter((m) => !m.isSelf).map((m) => ({ m, teams: teams(m) }));
+		if (!others.some((other) => [...other.teams].some((value) => value !== team))) return [];
+		return others.filter((other) => other.teams.size === 1 && other.teams.has(team)).map((other) => other.m.id);
+	}
+
 	private sync(): void {
 		const members = this.port.inRoom() ? this.port.members() : [];
 		if (this.voice) {
-			this.voice.setAllowed(this.port.voiceAllowed());
+			this.voice.setAllowed(this.port.inRoom() && this.port.voiceAllowed());
+			this.voice.setTeam(this.teammates(members));
 			this.voice.setHostMuted(new Set(members.filter((m) => this.port.hostMuted(m.id)).map((m) => m.id)));
 		}
 		const now = new Map(members.map((m) => [m.id, m.name]));
 		const before = this.known;
-		for (const id of before?.keys() ?? []) if (!now.has(id)) this.voice?.forget(id);
+		for (const id of before?.keys() ?? []) {
+			if (now.has(id)) continue;
+			this.attentionAt.delete(id);
+			this.voice?.forget(id);
+		}
 		this.announce(before, members);
 		this.known = now.size ? now : null;
 		this.knownHost = members.find((m) => m.isHost)?.id ?? '';
@@ -224,8 +268,12 @@ export class RoomPanelController {
 		if (!before || !self || !before.has(self.id)) return;
 		const t = this.t;
 		const here = new Set(members.map((m) => m.id));
-		for (const m of members) if (!before.has(m.id)) this.toasts.say(t('{{who}} joined the room', { who: m.name }));
-		for (const [id, who] of before) if (!here.has(id)) this.toasts.say(this.goodbye(id, who));
+		const joined = members.filter((m) => !before.has(m.id));
+		const left = [...before].filter(([id]) => !here.has(id));
+		for (const m of joined) this.toasts.say(t('{{who}} joined the room', { who: m.name }));
+		for (const [id, who] of left) this.toasts.say(this.goodbye(id, who));
+		if (joined.length) this.sounds.play('join');
+		if (left.length) this.sounds.play('leave');
 		const host = members.find((m) => m.isHost);
 		if (host && this.knownHost && host.id !== this.knownHost)
 			this.toasts.say(host.isSelf ? t('You are the host now') : t('{{who}} is the host now', { who: host.name }));

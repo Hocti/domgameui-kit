@@ -16,7 +16,7 @@ export const CSS = `
  */
 rp-panel,rp-leave,rp-list,rp-row,rp-range{display:flex!important}
 rp-micbadge{display:flex!important}
-rp-btn{display:inline-flex!important}
+:is(rp-btn,rp-talk){display:inline-flex!important}
 rp-check{display:block!important}
 
 :root{
@@ -64,26 +64,28 @@ rp-row .rp-tag{color:var(--rp-accent); font-size:.75rem; text-transform:uppercas
 rp-row .rp-num{min-width:5rem; text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; color:var(--rp-dim)}
 rp-row .rp-turn{padding:.05rem .35rem; border-radius:.3rem; background:var(--rp-accent); color:#000; font-size:.65rem; font-weight:700; vertical-align:middle}
 rp-row[data-away] .rp-who{opacity:.45}
+@media (max-width: 520px){rp-row[data-key]{flex-wrap:wrap} rp-row[data-key] .rp-who{flex-basis:65%}}
+rp-talk{touch-action:none}
 rp-row[data-away] .rp-num{color:var(--rp-accent)}
 rp-meter{display:block; flex:none; width:1.75rem; height:1.75rem}
 rp-meter svg{display:block; width:100%; height:100%}
 rp-meter circle{fill:none; stroke:var(--rp-dim)}
 rp-meter[data-on] circle{stroke:#4ade80}
 
-rp-btn button{
+:is(rp-btn,rp-talk) button{
 	all:unset; box-sizing:border-box; cursor:pointer; text-align:center;
 	display:inline-flex; align-items:center; justify-content:center; gap:.35rem;
 	min-height:2rem; padding:.25rem .75rem; border-radius:.5rem;
 	border:1px solid var(--rp-row-border); background:rgba(255,255,255,.06); color:var(--rp-fg);
 	font:inherit; line-height:1;
 }
-rp-btn[data-icon] button{min-width:2.25rem; padding:.25rem .4rem; font-size:1.05rem}
+:is(rp-btn,rp-talk)[data-icon] button{min-width:2.25rem; padding:.25rem .4rem; font-size:1.05rem}
 rp-btn[data-wide]{display:flex!important}
 rp-btn[data-wide] button{flex:1; min-height:2.6rem}
 rp-btn[data-danger] button{color:var(--rp-danger)}
-rp-btn button:hover{background:rgba(255,255,255,.12)}
-rp-btn.active button, rp-btn button.rp-on{background:var(--rp-accent); border-color:var(--rp-accent); color:#000}
-rp-btn[data-lock='true'] button{opacity:.35; cursor:default}
+:is(rp-btn,rp-talk) button:hover{background:rgba(255,255,255,.12)}
+:is(rp-btn,rp-talk).active button, :is(rp-btn,rp-talk) button.rp-on{background:var(--rp-accent); border-color:var(--rp-accent); color:#000}
+:is(rp-btn,rp-talk)[data-lock='true'] button{opacity:.35; cursor:default}
 
 rp-check label{display:flex; align-items:center; gap:.6rem; cursor:pointer; padding:.35rem .6rem;
 	border-radius:var(--rp-radius); border:1px solid transparent}

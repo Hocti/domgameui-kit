@@ -49,6 +49,13 @@ export class WebCodecsVoiceBackend implements VoiceBackend {
 		}
 	}
 
+	resetCapture(): void {
+		this.capture.resetFrames();
+		if (!this.encoder.ready) return;
+		this.encoder.stop();
+		this.encoder.start();
+	}
+
 	stopMic(): void {
 		this.capture.stop();
 		this.encoder.stop();

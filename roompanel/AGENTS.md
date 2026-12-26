@@ -44,4 +44,12 @@ The in-game room panel — roster, ping, TURN mark, host controls, rollback tuni
 7. **A panel of this library never stops the match behind it** (`static overGame = true`): one
    machine that stops simulating stalls every other. A new panel here needs the flag too.
 
+8. **Room sounds follow membership events.** Unlock their independent audio context on browser
+   interaction. Foreground and background tabs use the same callback path. An attention packet
+   targets one present peer and uses reliable delivery.
+9. **A push-to-talk hold owns the outgoing voice route.** Drop queued capture at route changes,
+   close temporary capture on release, and use addresses scoped to the recipient or team. Team
+   assignments come from active human match seats. A shared machine with opposing seats cannot
+   receive team traffic.
+
 Run `pnpm test`, `pnpm typecheck` and `pnpm build` inside this directory before publishing.

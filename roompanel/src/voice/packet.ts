@@ -20,6 +20,7 @@ export type VoicePacket = {
 	seq: number;
 	/** The encoded frames, in the order they were captured. */
 	frames: Uint8Array[];
+	direct?: boolean;
 };
 
 /**
@@ -29,7 +30,12 @@ export type VoicePacket = {
  * a caller that respects {@link VoiceTransport.maxBytes} when choosing a bitrate never reaches
  * this. It is a floor under a misconfiguration, not a fragmentation scheme.
  */
-export function encodeVoicePacket(seq: number, frames: readonly Uint8Array[], maxBytes: number): Uint8Array | null {
+export function encodeVoicePacket(
+	seq: number,
+	frames: readonly Uint8Array[],
+	maxBytes: number,
+	direct = false
+): Uint8Array | null {
 	const packed: Uint8Array[] = [];
 	let size = HEADER;
 	for (const f of frames) {
@@ -42,7 +48,7 @@ export function encodeVoicePacket(seq: number, frames: readonly Uint8Array[], ma
 	const out = new Uint8Array(size);
 	const view = new DataView(out.buffer);
 	out[0] = VOICE_PACKET_VERSION;
-	out[1] = 0; // flags, reserved
+	out[1] = direct ? 1 : 0;
 	view.setUint16(2, seq & 0xffff);
 	let at = HEADER;
 	for (const f of packed) {
@@ -67,7 +73,7 @@ export function decodeVoicePacket(data: Uint8Array): VoicePacket | null {
 		frames.push(data.subarray(at, at + len));
 		at += len;
 	}
-	return frames.length ? { seq, frames } : null;
+	return frames.length ? { seq, frames, ...(data[1] === 1 ? { direct: true } : {}) } : null;
 }
 
 /**

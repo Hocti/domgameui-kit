@@ -33,6 +33,8 @@ export interface VoiceBackend {
 	 */
 	startMic(onFrame: (frame: Uint8Array) => void): Promise<void>;
 	stopMic(): void;
+	/** Discard audio captured before the destination changed. Synchronous producers need no reset. */
+	resetCapture?(): void;
 
 	/**
 	 * Decode one frame from `from`. Per-peer and stateful by nature: an audio decoder's output
