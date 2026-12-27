@@ -38,10 +38,56 @@ export class VoiceChat {
 	private readonly backend: VoiceBackend;
 	private readonly offPacket: () => void;
 
+	private readonly incoming = new Map<string, boolean>();
 	private direct: string | null = null;
 	private team: readonly string[] = [];
 	private _teamOnly = false;
 	private openMic = false;
+
+	mode: 'toggle' | 'hold' | 'activation' | 'disabled' = 'toggle';
+	threshold = 3;
+	private activeUntil = 0;
+	private testing = false;
+	get testActive() {
+		return this.testing;
+	}
+	get audience() {
+		return this.direct;
+	}
+	get input() {
+		return this.backend.input;
+	}
+	get outputAvailable() {
+		return typeof AudioContext !== 'undefined' && 'setSinkId' in AudioContext.prototype;
+	}
+	output = '';
+	get selfId() {
+		return this.transport.selfId;
+	}
+	async setOutput(id: string) {
+		await this.playback.setOutput(id);
+		this.output = id;
+	}
+	isPrivate(id: string) {
+		return this.incoming.get(id) === true;
+	}
+
+	setInput(options: MediaTrackConstraints) {
+		if (!this.input) return;
+		const testing = this.testing;
+		const resume = this.openMic && this.mode !== 'hold';
+		void this.setMic(false);
+		this.backend.input = options;
+		if (testing) this.test(true);
+		else if (resume) void this.setMic(true);
+	}
+
+	test(on: boolean) {
+		void this.setMic(false);
+		if (!on || !this.allowed || this.silenced || !this.supported || this.mode === 'disabled') return;
+		this.testing = true;
+		void this.captureMic(true);
+	}
 
 	get teamAvailable(): boolean {
 		return this.team.length > 0;
@@ -66,7 +112,15 @@ export class VoiceChat {
 	}
 
 	talkTo(peer: string): boolean {
-		if (this.direct || !this.supported || !this._allowed || this.silenced) return false;
+		if (
+			this.testing ||
+			this.mode === 'disabled' ||
+			this.direct ||
+			!this.supported ||
+			!this._allowed ||
+			this.silenced
+		)
+			return false;
 		this.direct = peer;
 		this.resetRoute();
 		void this.captureMic(true);
@@ -99,11 +153,11 @@ export class VoiceChat {
 	constructor(
 		private readonly transport: VoiceTransport,
 		backend?: VoiceBackend,
-		onAttention?: (from: string) => void
+		onAttention?: (from: string, code: number) => void
 	) {
 		this.backend = backend ?? new WebCodecsVoiceBackend();
 		this.offPacket = transport.onPacket((from, data) => {
-			if (data.length === 1 && data[0] === 0) onAttention?.(from);
+			if (data.length === 1) onAttention?.(from, data[0]!);
 			else this.onPacket(from, data);
 		});
 	}
@@ -149,10 +203,14 @@ export class VoiceChat {
 	 * leaves open, and a UI frozen behind it is worse than a button that turns green late.
 	 */
 	setMic(on: boolean): Promise<void> {
+		if (on && (this.mode === 'disabled' || this.testing)) return Promise.resolve();
 		if (on && !this.supported) return Promise.resolve(this.fail('unsupported'));
 		if (on && (!this._allowed || this.silenced)) return Promise.resolve();
 		this.openMic = on;
-		if (!on) this.direct = null;
+		if (!on) {
+			this.testing = false;
+			this.direct = null;
+		}
 		return this.captureMic(on);
 	}
 
@@ -186,15 +244,21 @@ export class VoiceChat {
 		} catch (err) {
 			if (mine === this.micGeneration) {
 				this.openMic = false;
+				this.testing = false;
 				this.fail(faultOf(err));
 			}
 		} finally {
 			this.starting = false;
 			this.emit();
-			if (mine !== this.micGeneration && (this.openMic || this.direct)) void this.captureMic(true);
+			if (mine !== this.micGeneration && (this.testing || this.openMic || this.direct))
+				void this.captureMic(true);
 		}
 	}
 
+	releaseHold(): void {
+		this.openMic = false;
+		if (!this.direct && !this.testing) void this.captureMic(false);
+	}
 	toggleMic(): void {
 		void this.setMic(!this.openMic);
 	}
@@ -250,12 +314,14 @@ export class VoiceChat {
 	forget(id: string): void {
 		this.stopTalkingTo(id);
 		this.backend.forget(id);
+		this.incoming.delete(id);
 		this.lastSeq.delete(id);
 		this.playback.forget(id);
 	}
 
 	dispose(): void {
 		this.offPacket();
+		this.testing = false;
 		this.micGeneration++;
 		this.openMic = false;
 		this.direct = null;
@@ -269,6 +335,14 @@ export class VoiceChat {
 
 	private onEncoded(frame: Uint8Array): void {
 		if ((!this.openMic && !this.direct) || !this._allowed || this.silenced) return;
+		if (this.mode === 'activation' && !this.direct) {
+			const now = performance.now();
+			if (this.level * 100 >= this.threshold) this.activeUntil = now + 300;
+			if (now >= this.activeUntil) {
+				this.pending = [];
+				return;
+			}
+		}
 		this.pending.push(frame);
 		if (this.pending.length < FRAMES_PER_PACKET) return;
 		const packet = encodeVoicePacket(this.seq, this.pending, this.transport.maxBytes, this.direct !== null);
@@ -291,6 +365,7 @@ export class VoiceChat {
 		// there is nothing useful to do with it — see voice/packet.ts.
 		const last = this.lastSeq.get(from);
 		if (last !== undefined && !seqNewer(packet.seq, last)) return;
+		this.incoming.set(from, !!packet.direct);
 		this.lastSeq.set(from, packet.seq);
 
 		for (const frame of packet.frames) {

@@ -47,6 +47,9 @@ export class VoicePlayback {
 		return this.ctx;
 	}
 
+	async setOutput(id: string) {
+		await (this.context() as AudioContext & { setSinkId(id: string): Promise<void> }).setSinkId(id);
+	}
 	private peer(id: string): Peer {
 		const ctx = this.context();
 		let p = this.peers.get(id);

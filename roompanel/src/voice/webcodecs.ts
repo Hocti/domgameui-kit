@@ -14,6 +14,7 @@ export class WebCodecsVoiceBackend implements VoiceBackend {
 	private readonly decoders = new Map<string, OpusDecoder>();
 	private onFrame: ((frame: Uint8Array) => void) | undefined;
 	private _level = 0;
+	input: MediaTrackConstraints = {};
 
 	constructor() {
 		this.capture = new MicCapture((pcm) => {
@@ -38,7 +39,7 @@ export class WebCodecsVoiceBackend implements VoiceBackend {
 		this.onFrame = onFrame;
 		this.encoder.start();
 		try {
-			await this.capture.start();
+			await this.capture.start(this.input);
 		} catch (err) {
 			// The encoder is only useful with something feeding it; leaving it configured after a
 			// refused microphone means the next attempt inherits a codec in an unknown state. The

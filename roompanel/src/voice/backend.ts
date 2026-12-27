@@ -23,6 +23,8 @@ export interface VoiceBackend {
 	readonly supported: boolean;
 	/** This machine's own input level, 0…1. Read every frame by the badge and the panel; must be cheap. */
 	readonly level: number;
+	/** Omit on backends without browser device selection. */
+	input?: MediaTrackConstraints;
 
 	/**
 	 * Open the microphone and start producing encoded frames.

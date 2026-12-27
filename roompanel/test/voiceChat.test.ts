@@ -176,3 +176,68 @@ describe('VoiceChat — changing the voice audience', () => {
 		expect(sent).toEqual([{ to: 'other', frames: [1, 2] }]);
 	});
 });
+
+describe('local microphone modes', () => {
+	it('never sends local test frames or starts private speech during a test', async () => {
+		const sent: Uint8Array[] = [];
+		let feed: (x: Uint8Array) => void = () => {};
+		const chat = new VoiceChat(
+			{ ...transport, send: (_, data) => sent.push(data) },
+			{
+				...slowBackend().backend,
+				startMic: async (cb) => {
+					feed = cb;
+				},
+			}
+		);
+		chat.test(true);
+		await Promise.resolve();
+		expect(chat.micOn).toBe(true);
+		expect(chat.talkTo('them')).toBe(false);
+		const speak = () => {
+			feed(Uint8Array.of(1));
+			feed(Uint8Array.of(2));
+		};
+		speak();
+		expect(sent).toHaveLength(0);
+		chat.test(false);
+		expect(chat.micOn).toBe(false);
+		chat.mode = 'hold';
+		await chat.setMic(true);
+		speak();
+		chat.releaseHold();
+		speak();
+		expect(sent).toHaveLength(1);
+		expect(chat.micOn).toBe(false);
+		chat.dispose();
+	});
+
+	it('gates quiet audio and ignores mic requests in disabled mode', async () => {
+		let sent = 0;
+		let feed: (x: Uint8Array) => void = () => {};
+		const backend = {
+			...slowBackend().backend,
+			level: 0,
+			startMic: async (cb: typeof feed) => {
+				feed = cb;
+			},
+		};
+		const chat = new VoiceChat({ ...transport, send: () => sent++ }, backend);
+		chat.mode = 'disabled';
+		await chat.setMic(true);
+		expect(chat.micOn).toBe(false);
+		expect(chat.talkTo('them')).toBe(false);
+		chat.mode = 'activation';
+		await chat.setMic(true);
+		const speak = () => {
+			feed(Uint8Array.of(1));
+			feed(Uint8Array.of(2));
+		};
+		speak();
+		expect(sent).toBe(0);
+		backend.level = 0.1;
+		speak();
+		expect(sent).toBe(1);
+		chat.dispose();
+	});
+});

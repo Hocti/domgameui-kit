@@ -19,6 +19,8 @@ import type { VoiceChat, MicFault } from './voice/VoiceChat';
 import { ensureStyle } from './style';
 import type { VoiceMeter } from './VoiceMeter';
 import './VoiceMeter';
+import { VoiceSettings } from './VoiceSettings';
+import type { Activity } from './Activity';
 import { RpTalk } from './controls';
 
 /** How often the numbers that move by themselves — ping, the TURN mark, the tuner's own output — refresh. */
@@ -41,6 +43,12 @@ export class RoomPanel extends DguPanel {
 	/** Set as properties before `showPanel` — see {@link openRoomPanel}. */
 	declare port: RoomPort;
 	declare voice?: VoiceChat;
+	declare activity?: Activity;
+	save: () => void = () => {};
+	private settings?: VoiceSettings;
+	private section = '';
+	private page = 0;
+	private selected: Element | null = null;
 	t: Translate = id;
 	/** Ask whether, and how, to leave the room. */
 	onLeave: () => void = () => {};
@@ -65,6 +73,7 @@ export class RoomPanel extends DguPanel {
 	connectedCallback(): void {
 		ensureStyle();
 		super.connectedCallback();
+		if (this.voice) this.settings = new VoiceSettings(this.voice, this.t, () => this.requestUpdate(), this.save);
 		const tune = this.port.tuning();
 		this.delay = tune?.inputDelay ?? 0;
 		this.rollback = tune?.rollbackFrames ?? 0;
@@ -74,6 +83,7 @@ export class RoomPanel extends DguPanel {
 	}
 
 	disconnectedCallback(): void {
+		if (this.voice?.testActive) this.voice.test(false);
 		for (const f of this.off) f();
 		this.off = [];
 		if (this.timer) clearInterval(this.timer);
@@ -84,6 +94,10 @@ export class RoomPanel extends DguPanel {
 	/** Called every rendered frame: how loud everyone is. */
 	frame(confirmHeld = false): void {
 		const uim = UIMaster.instance;
+		if (uim.activeRoot === this && uim.activeComponent && this.selected !== uim.activeComponent) {
+			this.selected = uim.activeComponent;
+			this.selected.scrollIntoView({ block: 'nearest' });
+		}
 		for (const button of this.querySelectorAll<RpTalk>(RpTalk.tag)) {
 			if (uim.activeRoot !== this || button.lock) button.release();
 			else if (!confirmHeld || uim.activeComponent !== button) button.releaseConfirm();
@@ -117,7 +131,7 @@ export class RoomPanel extends DguPanel {
 	private async doKick(m: RoomMember): Promise<void> {
 		const t = this.t;
 		const ok = await AlertPanel.confirm(
-			html`${t('Remove {{who}} from the room? They cannot rejoin while it is open.', { who: m.name })}`
+			html`${t('Remove {{who}} from the room? They cannot rejoin while it is open.', { who: m.name })}${m.players?.length ? html`<br />${t('Players removed: {{count}}', { count: m.players.length })} · ${m.players.map((p) => p.name).join(', ')}` : ''}`
 		).catch(() => false);
 		if (ok) this.port.kick(m.id);
 	}
@@ -148,9 +162,21 @@ export class RoomPanel extends DguPanel {
 		const t = this.t;
 		const v = this.voice!;
 		const on = v.micOn;
+		if (v.mode === 'hold')
+			return html`<rp-talk
+				data-icon
+				?lock=${!v.supported || !v.allowed || v.silenced || v.testActive}
+				.help=${t('Push to talk')}
+				.begin=${() => {
+					void v.setMic(true);
+					return true;
+				}}
+				.end=${() => v.releaseHold()}
+				>🎙</rp-talk
+			>`;
 		return html`<rp-btn
 			data-icon
-			?lock=${!v.supported || !v.allowed}
+			?lock=${!v.supported || !v.allowed || v.silenced || v.testActive || v.mode === 'disabled'}
 			.on=${on}
 			.help=${on ? t('Your microphone is on') : t('Your microphone is off')}
 			@callback=${() => v.toggleMic()}
@@ -163,7 +189,9 @@ export class RoomPanel extends DguPanel {
 		const v = this.voice;
 		const powers = this.port.powers();
 		const host = this.port.isHost();
-		const ping = m.isSelf || m.pingMs === undefined ? '—' : `${m.pingMs} ms`;
+		const worst = Math.max(m.pingMs ?? 0, (m.jitterMs ?? 0) * 4, (m.lossPercent ?? 0) * 40);
+		const signal = worst >= 180 ? '▂' : worst >= 110 ? '▂▄' : worst >= 60 ? '▂▄▆' : '▂▄▆█';
+		const ping = m.isSelf || m.pingMs === undefined ? '—' : `${signal} ${m.pingMs} ms`;
 		const muted = !!v && v.isPeerMuted(m.id);
 		const silenced = this.port.hostMuted(m.id);
 		return html`<rp-row data-key=${m.id} ?data-away=${m.reconnecting}>
@@ -174,6 +202,9 @@ export class RoomPanel extends DguPanel {
 					}${m.turn ? html` <span class="rp-turn" title=${t('Connected through a TURN server')}>TURN</span>` : ''}</span
 				>
 				${this.playersOf(m)}
+				${m.languages?.length ? html`<span>${m.languages.slice(0, 5).join(' ')}</span>` : ''}
+				${m.progress !== undefined ? html`<span class="rp-players"><progress max="100" value=${m.progress}></progress> ${Math.round(m.progress)}%</span>` : ''}
+				${(m.players?.length ?? 0) > 1 && !m.isSelf && v ? html`<span class="rp-tag">${t('Private speech goes to this whole device')}</span>` : ''}
 			</span>
 			<span class="rp-num">${m.reconnecting ? t('Reconnecting…') : ping}</span>
 			${
@@ -191,13 +222,13 @@ export class RoomPanel extends DguPanel {
 				v && !m.isSelf
 					? html`<rp-talk
 							data-icon
-							?lock=${!v.supported || !v.allowed || v.silenced || m.reconnecting}
+							?lock=${!v.supported || !v.allowed || v.silenced || v.testActive || v.mode === 'disabled' || m.reconnecting}
 							.help=${t('Hold to talk privately')}
 							.begin=${() =>
-					this.port
-						.members()
-						.some((member) => member.id === m.id && !member.isSelf && !member.reconnecting) &&
-					v.talkTo(m.id)}
+								this.port
+									.members()
+									.some((member) => member.id === m.id && !member.isSelf && !member.reconnecting) &&
+								v.talkTo(m.id)}
 							.end=${() => v.stopTalkingTo(m.id)}
 							>🎙</rp-talk
 						>`
@@ -348,8 +379,121 @@ export class RoomPanel extends DguPanel {
 			case 'failed':
 				return t('The microphone could not be opened.');
 			default:
+				if (v.mode === 'hold') return t('Hold %info% to speak.');
+				if (v.mode === 'disabled') return t('Microphone disabled');
 				return t('Hold %info% to turn your microphone on and off.');
 		}
+	}
+
+	private more() {
+		const t = this.t;
+		const a = this.activity;
+		const toggle = (id: string, label: string) =>
+			html`<rp-btn
+				.on=${this.section === id}
+				@callback=${() => {
+					if (this.voice?.testActive) this.voice.test(false);
+					this.section = this.section === id ? '' : id;
+					if (this.section === 'voice') void this.settings?.refresh();
+					this.page = 0;
+					this.requestUpdate();
+				}}
+				>${label}</rp-btn
+			>`;
+		return html`
+			${
+				a?.callerName && a.messages.length
+					? html`<rp-btn
+							data-wide
+							@callback=${() => {
+								a.reply();
+								this.requestUpdate();
+							}}
+							>👍 ${t('Acknowledge {{who}}', { who: a.callerName })}</rp-btn
+						>`
+					: ''
+			}
+			<rp-row>
+				${a?.messages.length ? toggle('quick', t('Quick chat')) : ''}
+				${this.settings ? toggle('voice', t('Voice settings')) : ''}
+				${a ? toggle('history', t('Room activity')) : ''}
+				${a && this.onAttention ? toggle('bell', t('Notifications')) : ''}
+			</rp-row>
+			${this.section === 'voice' ? this.settings?.render() : ''}
+			${
+				this.section === 'quick' && a
+					? [0, 3, 6, 9].map(
+							(start) =>
+								html`<rp-row>
+									${a.messages.slice(start, start + 3).map(
+										(label, i) =>
+											html`<rp-btn
+												@callback=${() => {
+								if (a.send(start + i)) void this.close();
+							}}
+												>${label}</rp-btn
+											>`
+									)}
+								</rp-row>`
+						)
+					: ''
+			}
+			${
+				this.section === 'history' && a
+					? html`
+							<rp-row
+								><rp-btn
+									?lock=${this.page === 0}
+									@callback=${() => {
+										this.page = Math.max(0, this.page - 1);
+										this.requestUpdate();
+									}}
+									>${t('Newer')}</rp-btn
+								>
+								<rp-btn
+									?lock=${(this.page + 1) * 5 >= a.history.length}
+									@callback=${() => {
+										if ((this.page + 1) * 5 < a.history.length) this.page++;
+										this.requestUpdate();
+									}}
+									>${t('Older')}</rp-btn
+								></rp-row
+							>
+							${a.history.length ? a.history.slice(this.page * 5, this.page * 5 + 5).map((text) => html`<div>${text}</div>`) : t('No activity yet')}
+						`
+					: ''
+			}
+			${
+				this.section === 'bell' && a
+					? html`
+							<rp-check
+								.label=${t('Do not disturb')}
+								.value=${a.dnd}
+								@callback=${(e: CustomEvent) => {
+									a.dnd = e.detail.value;
+									this.save();
+									this.requestUpdate();
+								}}
+							></rp-check>
+							${this.port
+								.members()
+								.filter((m) => !m.isSelf)
+								.map(
+									(m) =>
+										html`<rp-check
+											.label=${t('Mute alerts from {{who}}', { who: m.name })}
+											.value=${a.quiet.has(m.id)}
+											@callback=${(e: CustomEvent) => {
+									if (e.detail.value) a.quiet.add(m.id);
+									else a.quiet.delete(m.id);
+									this.requestUpdate();
+								}}
+										></rp-check>`
+								)}
+						`
+					: ''
+			}
+		`;
 	}
 
 	render() {
@@ -371,7 +515,7 @@ export class RoomPanel extends DguPanel {
 						(m) => m.id,
 						(m) => this.row(m)
 					)}
-					${this.legend()}
+					${this.legend()} ${this.more()}
 					${
 						this.voice?.teamAvailable
 							? html`<rp-check
@@ -393,6 +537,17 @@ export class RoomPanel extends DguPanel {
 							: ''
 					}
 					${this.tuningRows()}
+					${
+						host && this.port.manage
+							? html`<rp-btn
+									data-wide
+									@callback=${() => {
+										if (this.port.inRoom() && this.port.isHost()) this.port.manage?.();
+									}}
+									>${t('Manage room')}</rp-btn
+								>`
+							: ''
+					}
 					<rp-row>
 						${
 							host && powers.invite

@@ -72,6 +72,78 @@ describe('the info gesture', () => {
 		UIMaster._resetForTest();
 	});
 
+	it('samples the opt-in profile once and shows the current outgoing route', async () => {
+		c.dispose();
+		const pref = vi.fn(() => true);
+		const room = fakePort();
+		let sync = () => {};
+		room.onChange = (cb) => {
+			sync = cb;
+			return () => {};
+		};
+		c = initRoomPanel({
+			room,
+			voice: silentTransport,
+			defaultMic: pref,
+			voiceBackend: {
+				level: 0.1,
+				supported: true,
+				startMic: async () => {},
+				stopMic: () => {},
+				decode: () => {},
+				forget: () => {},
+				dispose: () => {},
+			},
+		});
+		await tick();
+		c.frame({});
+		expect(document.querySelector('rp-micbadge')?.textContent).toContain('Everyone');
+		await c.voice!.setMic(false);
+		sync();
+		expect(pref).toHaveBeenCalledTimes(1);
+		expect(c.voice!.micOn).toBe(false);
+	});
+
+	it('keeps voice mode and quiet hours separate from live microphone state', async () => {
+		const key = 'roompanel:preferences:test';
+		vi.stubGlobal('localStorage', {
+			getItem: () => JSON.stringify({ mode: 'hold', dnd: true, threshold: 7, micOn: true }),
+		});
+		c.dispose();
+		const backend = {
+			level: 0.1,
+			supported: true,
+			startMic: async () => {},
+			stopMic: () => {},
+			decode: () => {},
+			forget: () => {},
+			dispose: () => {},
+		};
+		const play = vi.spyOn(RoomSounds.prototype, 'play');
+		try {
+			c = initRoomPanel({
+				room: fakePort(),
+				voice: silentTransport,
+				defaultMic: () => true,
+				voiceBackend: backend,
+				voicePreferencesKey: key,
+				holdFrames: HOLD,
+			});
+			await tick();
+			expect(c.voice!.micOn).toBe(false);
+			expect(c.voice!.threshold).toBe(7);
+			c.notify('Test');
+			expect(play).not.toHaveBeenCalled();
+			for (let i = 0; i < HOLD; i++) c.frame({ system: { ui_pressing: ['info'] } });
+			await tick();
+			expect(c.voice!.micOn).toBe(true);
+			window.dispatchEvent(new Event('blur'));
+			expect(c.voice!.micOn).toBe(false);
+		} finally {
+			play.mockRestore();
+			vi.unstubAllGlobals();
+		}
+	});
 	it('opens on a tap and closes on the next one', () => {
 		press(c, 1);
 		expect(c.isOpen).toBe(true);

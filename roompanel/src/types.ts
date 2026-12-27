@@ -32,6 +32,12 @@ export type RoomMember = {
 	isHost: boolean;
 	/** Round trip in ms. Undefined where there is nothing to measure yet, or for yourself. */
 	pingMs?: number;
+	jitterMs?: number;
+	lossPercent?: number;
+	/** Voice language flags, in preference order. */
+	languages?: readonly string[];
+	/** Percent loaded, independently of the member status. */
+	progress?: number;
 	/** Reached through a TURN server. Marked, because it is what a high ping is made of; the ordinary ways are not. */
 	turn?: boolean;
 	/** Out of contact, with their place kept: drawn instead of a ping. */
@@ -119,6 +125,8 @@ export interface RoomPort {
 	leave(): void;
 	/** Open the transport's native invite surface, if it has one. */
 	invite(): void;
+	/** Host-only management overlay. */
+	manage?(): void;
 
 	/** Null when this game has no tuning to show ({@link RoomPowers.tuning} false). */
 	tuning(): TuningState | null;
@@ -167,6 +175,8 @@ export interface VoiceTransport {
 	send(to: 'all' | string, data: Uint8Array): void;
 	/** Send a room attention signal to one member using reliable delivery. */
 	sendAttention?(to: string): void;
+	/** Reliable preset message or attention reply. Deliver through onPacket. */
+	sendSignal?(to: string, data: Uint8Array): void;
 	onPacket(cb: (from: string, data: Uint8Array) => void): () => void;
 }
 
@@ -174,6 +184,10 @@ export interface VoiceTransport {
 export type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
 export type RoomPanelOpts = {
+	/** Explicit profile preference, sampled once on room entry. Off by default. */
+	defaultMic?: () => boolean;
+	/** Optional localStorage key for this game’s voice settings. */
+	voicePreferencesKey?: string;
 	/** Notification volume from 0 to 1. */
 	noticeVolume?: () => number;
 	room: RoomPort;

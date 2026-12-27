@@ -1,3 +1,4 @@
+import { preferences } from './preferences';
 // One key, two gestures, and the lifetime of everything else in this library.
 //
 // `info` **tapped** opens and closes the panel. `info` **held** turns your microphone on and off
@@ -22,6 +23,7 @@ import type { RoomMember, RoomPanelOpts, RoomPort, Translate } from './types';
 import { RoomPanel } from './RoomPanel';
 import { LeavePanel } from './LeavePanel';
 import { Toasts } from './Toasts';
+import { Activity } from './Activity';
 import { MicBadge } from './MicBadge';
 import { RoomSounds } from './RoomSounds';
 import { VoiceChat } from './voice/VoiceChat';
@@ -60,7 +62,11 @@ export class RoomPanelController {
 	private readonly sendAttention?: (id: string) => void;
 	private readonly sounds: RoomSounds;
 	private readonly attentionAt = new Map<string, number>();
-	private nextAttention = 0;
+	private readonly activity: Activity;
+	private readonly save: (() => void) | undefined;
+	private readonly defaultMic: (() => boolean) | undefined;
+	private nextHud = 0;
+	private talking = false;
 	private knownHost = '';
 
 	constructor(opts: RoomPanelOpts) {
@@ -68,19 +74,21 @@ export class RoomPanelController {
 		this.t = opts.t ?? ((s) => s);
 		this.holdFrames = opts.holdFrames ?? DEFAULT_HOLD_FRAMES;
 		this.sounds = new RoomSounds(opts.noticeVolume ?? (() => 0.8));
+		this.activity = new Activity(this.port, this.t, opts.voice, (line) => this.say(line));
+		this.defaultMic = opts.defaultMic;
 		this.voice = opts.voice
-			? new VoiceChat(opts.voice, opts.voiceBackend, (from) => {
-					const now = performance.now();
-					if (now < this.nextAttention || !this.isOtherMember(from)) return;
-					this.nextAttention = now + 1500;
-					this.sounds.play('attention');
+			? new VoiceChat(opts.voice, opts.voiceBackend, (from, code) => {
+					if (this.activity.receive(from, code)) this.sounds.play('attention');
 				})
 			: null;
+		this.save = preferences(opts.voicePreferencesKey, this.voice, this.activity);
+		window.addEventListener('blur', this.release);
 		if (opts.voice?.sendAttention) {
 			this.sendAttention = (id) => {
 				const now = performance.now();
 				if (!this.isOtherMember(id) || now < (this.attentionAt.get(id) ?? 0)) return;
 				this.attentionAt.set(id, now + 3000);
+				this.activity.rang(id);
 				opts.voice?.sendAttention?.(id);
 			};
 		}
@@ -112,10 +120,14 @@ export class RoomPanelController {
 			void this.voice?.setMic(false);
 			this.showBadge(false);
 			this.heldFrames = 0;
+			this.holdFired = this.talking = false;
 			return;
 		}
+		// Some transports only announce remote joins. Sample the initial local roster as well.
+		if (!this.known) this.sync();
 		this.showBadge(!!this.voice && this.port.powers().voice);
 		this.badge?.update(!!this.voice?.micOn, this.voice?.level ?? 0);
+		this.updateHud();
 		this.panel?.frame(inputs.ui?.ui_pressing.includes('confirm') ?? false);
 
 		const held = [inputs.system, ...Object.values(inputs.player ?? {})].some((ip) =>
@@ -125,15 +137,49 @@ export class RoomPanelController {
 			this.heldFrames++;
 			if (this.heldFrames >= this.holdFrames && !this.holdFired && this.voice) {
 				this.holdFired = true;
-				this.voice.toggleMic();
+				if (this.voice.mode === 'hold') {
+					this.talking = true;
+					void this.voice.setMic(true);
+				} else this.voice.toggleMic();
 			}
 			return;
 		}
 		// Released. A press that never became a hold — or one whose hold had nothing to do,
 		// because this game has no voice — is a tap, and a tap is the panel.
 		if (this.heldFrames > 0 && !this.holdFired) this.toggle();
+		this.release();
+	}
+
+	private release = () => {
+		if (this.talking && this.voice?.mode === 'hold') this.voice.releaseHold();
+		this.talking = false;
 		this.heldFrames = 0;
 		this.holdFired = false;
+	};
+
+	private updateHud() {
+		const v = this.voice;
+		const badge = this.badge;
+		if (!badge || !v || performance.now() < this.nextHud) return;
+		this.nextHud = performance.now() + 80;
+		const t = this.t;
+		const peers = this.known;
+		const lines: string[] = [];
+		for (const [id, name] of peers ?? []) {
+			if (id === this.port.selfId() || v.isPeerMuted(id) || v.levelOf(id) < 0.01) continue;
+			lines.push((v.isPrivate(id) ? '🔒 ' : '🔊 ') + name);
+		}
+		if (v.silenced) lines.push(t('The host has muted you.'));
+		else if (v.testActive) lines.push(t('Local test'));
+		else if (v.micOn) {
+			const target = v.audience
+				? '🔒 ' + (peers?.get(v.audience) ?? '…')
+				: v.teamOnly
+					? t('Team only')
+					: t('Everyone');
+			lines.push(t('You') + ' → ' + target);
+		}
+		badge.describe(lines.join('\n'));
 	}
 
 	open(): void {
@@ -142,6 +188,8 @@ export class RoomPanelController {
 		panel.port = this.port;
 		if (this.voice) panel.voice = this.voice;
 		panel.t = this.t;
+		panel.activity = this.activity;
+		if (this.save) panel.save = this.save;
 		panel.onLeave = () => this.leave();
 		const sendAttention = this.sendAttention;
 		if (sendAttention) panel.onAttention = sendAttention;
@@ -168,7 +216,17 @@ export class RoomPanelController {
 
 	/** A line of the game's own among the joined / left notices. Translated. */
 	say(text: string): void {
+		if (this.port.inRoom()) {
+			this.activity.history.unshift(new Date().toTimeString().slice(0, 5) + '  ' + text);
+			this.activity.history.length = Math.min(50, this.activity.history.length);
+		}
 		this.toasts.say(text);
+		this.panel?.requestUpdate();
+	}
+
+	notify(text: string): void {
+		this.say(text);
+		if (!this.activity.dnd) this.sounds.play('attention');
 	}
 
 	toggle(): void {
@@ -177,6 +235,7 @@ export class RoomPanelController {
 	}
 
 	dispose(): void {
+		window.removeEventListener('blur', this.release);
 		this.offChange();
 		window.removeEventListener('keydown', this.onKey);
 		this.close();
@@ -253,8 +312,21 @@ export class RoomPanelController {
 		const before = this.known;
 		for (const id of before?.keys() ?? []) {
 			if (now.has(id)) continue;
+			this.activity.forget(id);
 			this.attentionAt.delete(id);
 			this.voice?.forget(id);
+		}
+		const self = members.find((m) => m.isSelf);
+		if (!self || !before?.has(self.id)) {
+			this.activity.reset();
+			if (
+				self &&
+				this.port.powers().voice &&
+				this.defaultMic?.() &&
+				this.voice &&
+				['toggle', 'activation'].includes(this.voice.mode)
+			)
+				void this.voice.setMic(true);
 		}
 		this.announce(before, members);
 		this.known = now.size ? now : null;
@@ -270,13 +342,13 @@ export class RoomPanelController {
 		const here = new Set(members.map((m) => m.id));
 		const joined = members.filter((m) => !before.has(m.id));
 		const left = [...before].filter(([id]) => !here.has(id));
-		for (const m of joined) this.toasts.say(t('{{who}} joined the room', { who: m.name }));
-		for (const [id, who] of left) this.toasts.say(this.goodbye(id, who));
-		if (joined.length) this.sounds.play('join');
-		if (left.length) this.sounds.play('leave');
+		for (const m of joined) this.say(t('{{who}} joined the room', { who: m.name }));
+		for (const [id, who] of left) this.say(this.goodbye(id, who));
+		if (joined.length && !this.activity.dnd) this.sounds.play('join');
+		if (left.length && !this.activity.dnd) this.sounds.play('leave');
 		const host = members.find((m) => m.isHost);
 		if (host && this.knownHost && host.id !== this.knownHost)
-			this.toasts.say(host.isSelf ? t('You are the host now') : t('{{who}} is the host now', { who: host.name }));
+			this.say(host.isSelf ? t('You are the host now') : t('{{who}} is the host now', { who: host.name }));
 	}
 
 	private goodbye(id: string, who: string): string {

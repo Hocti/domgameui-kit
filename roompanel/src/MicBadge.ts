@@ -1,3 +1,4 @@
+import { ensureStyle } from './style';
 // The one thing that must be true at a glance, for as long as you are in a room: **is my
 // microphone open?**
 //
@@ -17,18 +18,23 @@ const MIC_OFF = '🔇';
 export class MicBadge extends HTMLElement {
 	static readonly tag = 'rp-micbadge';
 
+	private readonly details = document.createElement('span');
+	describe(text: string) {
+		if (this.details.textContent !== text) this.details.textContent = text;
+	}
 	private bar: HTMLElement | undefined;
 	private icon: HTMLElement | undefined;
 	private lastOn: boolean | undefined;
 
 	connectedCallback(): void {
 		if (this.icon) return;
+		ensureStyle();
 		this.icon = document.createElement('span');
 		const level = document.createElement('span');
 		level.className = 'rp-level';
 		this.bar = document.createElement('i');
 		level.appendChild(this.bar);
-		this.append(this.icon, level);
+		this.append(this.details, this.icon, level);
 	}
 
 	/**

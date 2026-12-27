@@ -40,7 +40,7 @@ The in-game room panel — roster, ping, TURN mark, host controls, rollback tuni
    of `src/voice/playback.ts`.
 5. **The microphone never outlives the room.** `controller.frame` closes it the moment
    `RoomPort.inRoom()` goes false, whatever else did or did not happen.
-6. **The mic starts off every session.** Do not add persistence for it.
+6. **The mic starts off unless explicitly enabled in the game profile.** Never persist a live mic toggle.
 7. **A panel of this library never stops the match behind it** (`static overGame = true`): one
    machine that stops simulating stalls every other. A new panel here needs the flag too.
 

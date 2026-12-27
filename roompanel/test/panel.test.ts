@@ -64,6 +64,49 @@ describe('the room panel', () => {
 		UIMaster._resetForTest();
 	});
 
+	it('uses reliable preset IDs, acknowledges one caller and shows status with seats', async () => {
+		const sendSignal = vi.fn();
+		let receive: (from: string, data: Uint8Array) => void = () => {};
+		const room = port({
+			host: false,
+			them: { languages: ['🇭🇰', '🇹🇼'], status: 'Loading', progress: 35, players: [{ name: 'A' }, { name: 'B' }] },
+		});
+		c = initRoomPanel({
+			room,
+			voice: {
+				selfId: 'me',
+				maxBytes: 1200,
+				send: () => {},
+				sendAttention: () => {},
+				sendSignal,
+				onPacket(cb) {
+					receive = cb;
+					return () => {};
+				},
+			},
+		});
+		c.open();
+		await tick();
+		const text = document.querySelector('rp-panel')!.textContent;
+		for (const word of ['Loading', '35%', '🇭🇰', '🇹🇼', 'whole device']) expect(text).toContain(word);
+		async function press(label: string) {
+			const button = [...document.querySelectorAll<RpBtn>('rp-btn')].find((b) => b.textContent?.includes(label));
+			expect(button?.doPress()).toBe(true);
+			await tick();
+		}
+		receive('stranger', Uint8Array.of(0));
+		receive('them', Uint8Array.of(254));
+		await tick();
+		expect(document.querySelector('rp-panel')!.textContent).not.toContain('Acknowledge');
+		receive('them', Uint8Array.of(0));
+		await tick();
+		await press('Acknowledge');
+		expect(sendSignal).toHaveBeenCalledWith('them', Uint8Array.of(255));
+		await press('Quick chat');
+		await press('👍 OK');
+		expect(sendSignal).toHaveBeenCalledWith('all', Uint8Array.of(1));
+	});
+
 	async function open(p: RoomPort): Promise<void> {
 		c = initRoomPanel({ room: p, holdFrames: 10 });
 		c.open();

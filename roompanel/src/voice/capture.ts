@@ -95,7 +95,7 @@ export class MicCapture {
 	 * The three processing flags are on: this is a voice chat over a game, where the far end is
 	 * hearing a room with speakers in it. Without echo cancellation, everyone hears themselves.
 	 */
-	async start(): Promise<void> {
+	async start(options: MediaTrackConstraints = {}): Promise<void> {
 		if (this.node) return;
 		const mine = this.generation;
 		// Two awaits below, and the player may press the button again across either of them —
@@ -103,7 +103,7 @@ export class MicCapture {
 		// acquired after a `stop` has to be released here and now, or the mic keeps running with
 		// nothing reading it and the browser's recording indicator stays lit all session.
 		const stream = await navigator.mediaDevices.getUserMedia({
-			audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+			audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, ...options },
 		});
 		if (mine !== this.generation) {
 			for (const track of stream.getTracks()) track.stop();

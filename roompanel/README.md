@@ -55,8 +55,14 @@ When somebody joins, leaves or becomes the host, everyone else in the room gets 
 an `onChange` for when any of that moves. Nothing throws, and only `transferHost()` is awaited — a
 button asks, the room answers by changing.
 
-`VoiceTransport` is one unreliable datagram lane: `send(to, bytes)` and `onPacket(cb)`. There is
-no reliable option, because a late voice packet is worth nothing.
+Use unreliable `VoiceTransport.send` for audio and reliable delivery for optional
+`sendAttention` and `sendSignal`. Deliver all three through `onPacket`. A one-byte packet is
+a notification (0), a preset id (1–12), or an acknowledgement (255). Presets are translated
+locally. No chat text crosses this channel. The room activity list keeps 50 events until exit.
+Use `controller.say(text)` for game events and `controller.notify(text)` to add a sound.
+
+`RoomMember` accepts voice language flags, loading percentage, jitter and loss alongside
+the seat roster. A host-only `RoomPort.manage` opens a game-defined overlay.
 
 Both are documented in full in [`src/types.ts`](src/types.ts).
 
@@ -67,10 +73,15 @@ decoder and its own gain node, so "mute that one person" costs nothing and affec
 Loss is not concealed and not retransmitted: what arrives is played, what does not is gone.
 
 Four independent switches decide whether a sound is made — the host's room-wide switch, the host's
-mute of one person, your own microphone (off at the start of every session), and your per-peer
-mutes, which nobody else is told about. The microphone is opened
-the first time you ask for it and never before, so the browser's permission prompt appears next to
-the button that explains it.
+mute of one person, your own microphone and your per-peer mutes. Microphones start off
+unless the player explicitly opts in via the game's `defaultMic` profile option. Supply
+`voicePreferencesKey` to save mode, devices, processing, threshold and quiet hours locally.
+Live state, audience and activity are never saved.
+
+Voice settings include toggle, push-to-talk (hold `info`), voice activation and disabled.
+The local test meter never transmits, and stopping the test leaves the microphone off.
+Use Refresh devices after granting permission. Output selection requires browser support.
+The corner display identifies current speakers, private traffic and the outgoing audience.
 
 Where WebCodecs or a microphone is missing, the controls lock and the panel says which of the
 several possible reasons it was.

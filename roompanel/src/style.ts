@@ -65,6 +65,12 @@ rp-row .rp-num{min-width:5rem; text-align:right; white-space:nowrap; font-varian
 rp-row .rp-turn{padding:.05rem .35rem; border-radius:.3rem; background:var(--rp-accent); color:#000; font-size:.65rem; font-weight:700; vertical-align:middle}
 rp-row[data-away] .rp-who{opacity:.45}
 @media (max-width: 520px){rp-row[data-key]{flex-wrap:wrap} rp-row[data-key] .rp-who{flex-basis:65%}}
+@media (max-width: 980px),(max-height:530px){
+ rp-panel{box-sizing:border-box;width:94%;padding:1rem}
+ rp-panel .rp-body,rp-panel .rp-head,rp-panel .rp-note{zoom:clamp(1,calc(1240px / 100vw),3)}
+ rp-list{min-width:0;overflow-wrap:anywhere}
+ rp-row[data-key] .rp-who{flex-basis:65%}
+}
 rp-talk{touch-action:none}
 rp-row[data-away] .rp-num{color:var(--rp-accent)}
 rp-meter{display:block; flex:none; width:1.75rem; height:1.75rem}
@@ -108,14 +114,19 @@ rp-micbadge{
 	background:rgba(10,12,18,.7); font-size:1.1rem; line-height:1;
 }
 .rp-toasts{
-	position:fixed; right:.9rem; bottom:3.6rem; z-index:2147483645; pointer-events:none;
-	display:flex; flex-direction:column; align-items:flex-end; gap:.4rem; max-width:90vw;
+	position:fixed; right:.9rem; bottom:min(7rem,25vh); z-index:2147483645; pointer-events:none;
+	display:flex; flex-direction:column; align-items:flex-end; gap:.3rem; max-width:min(72vw,32rem); max-height:55vh; overflow:hidden; justify-content:flex-end;
 }
 .rp-toasts div{
-	padding:.45rem 1rem; border-radius:999px; font-size:1rem; font-weight:600; color:var(--rp-fg);
+	padding:.35em .85em; border-radius:.7em; font-size:clamp(11px,2.8vh,1rem); overflow-wrap:anywhere; flex-shrink:0; font-weight:600; color:var(--rp-fg);
 	background:rgba(10,12,18,.88); border:1px solid var(--rp-accent); animation:rp-toast .25s ease-out;
 }
 @keyframes rp-toast{from{opacity:0; transform:translateY(.8rem)}}
+rp-micbadge>span:first-child{white-space:pre-line;color:white;text-align:right;font-size:.85rem;line-height:1.2;max-width:34vw;overflow-wrap:anywhere}
+rp-micbadge{border-radius:.65rem;max-height:32vh;overflow:hidden}
+rp-row{flex-wrap:wrap}
+
+.rp-players progress{width:5rem;accent-color:var(--rp-accent)}
 rp-micbadge .rp-level{width:2.5rem; height:.3rem; border-radius:.15rem; background:rgba(255,255,255,.18); overflow:hidden}
 rp-micbadge .rp-level i{display:block; height:100%; background:var(--rp-accent); transform-origin:left}
 `;
