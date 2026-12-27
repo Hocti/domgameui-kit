@@ -103,6 +103,9 @@ export interface RoomPort {
 	selfId(): string | null;
 	isHost(): boolean;
 	members(): readonly RoomMember[];
+	/** Whether the guest has saved the current host. Undefined hides the action. */
+	hostSaved?(id: string): boolean | undefined;
+	toggleSavedHost?(id: string): void;
 	/** Why this peer, who has just gone, went. Omit where the transport cannot say: they left. */
 	departure?(id: string): Departure | undefined;
 	powers(): RoomPowers;

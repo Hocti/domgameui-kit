@@ -57,6 +57,8 @@ rp-row{
 	border-radius:var(--rp-radius); background:var(--rp-row); border:1px solid var(--rp-row-border);
 }
 rp-row .rp-who{flex:1; min-width:0; display:flex; flex-direction:column; gap:.15rem}
+rp-row .rp-identity{display:flex; flex-wrap:wrap; align-items:center; gap:.25rem .45rem}
+rp-row .rp-identity rp-btn button{min-height:1.6rem; font-size:.8rem; white-space:nowrap}
 rp-row .rp-name{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 rp-row .rp-players{display:flex; flex-wrap:wrap; gap:.1rem .8rem; font-size:.8rem; color:var(--rp-dim)}
 rp-row .rp-players i{display:inline-block; width:.6rem; height:.6rem; border-radius:.15rem; margin-right:.3rem}

@@ -194,13 +194,28 @@ export class RoomPanel extends DguPanel {
 		const ping = m.isSelf || m.pingMs === undefined ? '—' : `${signal} ${m.pingMs} ms`;
 		const muted = !!v && v.isPeerMuted(m.id);
 		const silenced = this.port.hostMuted(m.id);
+		const saved = !host && m.isHost && !m.isSelf ? this.port.hostSaved?.(m.id) : undefined;
 		return html`<rp-row data-key=${m.id} ?data-away=${m.reconnecting}>
 			<span class="rp-who">
-				<span class="rp-name"
-					>${m.name}${m.isHost ? html` <span class="rp-tag">${t('Host')}</span>` : ''}${
-						m.isSelf ? html` <span class="rp-tag">${t('You')}</span>` : ''
-					}${m.turn ? html` <span class="rp-turn" title=${t('Connected through a TURN server')}>TURN</span>` : ''}</span
-				>
+				<span class="rp-identity">
+					<span class="rp-name"
+						>${m.name}${m.isSelf ? html` <span class="rp-tag">${t('You')}</span>` : ''}
+						${m.turn ? html` <span class="rp-turn" title=${t('Connected through a TURN server')}>TURN</span>` : ''}</span
+					>
+					${m.isHost ? html`<span class="rp-tag">${t('Host')}</span>` : ''}
+					${
+						saved === undefined
+							? ''
+							: html`<rp-btn
+									name="save-host"
+									@callback=${() => {
+							this.port.toggleSavedHost?.(m.id);
+							this.requestUpdate();
+						}}
+									>${saved ? t('Unsave room') : t('Save room')}</rp-btn
+								>`
+					}
+				</span>
 				${this.playersOf(m)}
 				${m.languages?.length ? html`<span>${m.languages.slice(0, 5).join(' ')}</span>` : ''}
 				${m.progress !== undefined ? html`<span class="rp-players"><progress max="100" value=${m.progress}></progress> ${Math.round(m.progress)}%</span>` : ''}
@@ -429,8 +444,8 @@ export class RoomPanel extends DguPanel {
 										(label, i) =>
 											html`<rp-btn
 												@callback=${() => {
-								if (a.send(start + i)) void this.close();
-							}}
+													if (a.send(start + i)) void this.close();
+												}}
 												>${label}</rp-btn
 											>`
 									)}
@@ -484,10 +499,10 @@ export class RoomPanel extends DguPanel {
 											.label=${t('Mute alerts from {{who}}', { who: m.name })}
 											.value=${a.quiet.has(m.id)}
 											@callback=${(e: CustomEvent) => {
-									if (e.detail.value) a.quiet.add(m.id);
-									else a.quiet.delete(m.id);
-									this.requestUpdate();
-								}}
+												if (e.detail.value) a.quiet.add(m.id);
+												else a.quiet.delete(m.id);
+												this.requestUpdate();
+											}}
 										></rp-check>`
 								)}
 						`

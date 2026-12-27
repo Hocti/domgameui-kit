@@ -2,18 +2,18 @@ import type { RoomPort, Translate, VoiceTransport } from './types';
 
 // Wire ids are append-only. No user-supplied text is accepted.
 const presets = (t: Translate) => [
-	t('👍 OK'),
-	t('✋ Wait a moment'),
-	t('▶ Start'),
-	t('💤 Away for a moment'),
-	t('👋 Back'),
-	t('🔁 Play again'),
-	t('🔇 I cannot hear you'),
-	t('📡 Unstable connection'),
-	t('👏 Well played'),
-	t('🙏 Thanks'),
-	t('😅 Sorry'),
-	t('😂 Haha'),
+	`👍 ${t('OK')}`,
+	`✋ ${t('Wait a moment')}`,
+	`▶ ${t('Start')}`,
+	`💤 ${t('Away for a moment')}`,
+	`👋 ${t('Back')}`,
+	`🔁 ${t('Play again')}`,
+	`🔇 ${t('I cannot hear you')}`,
+	`📡 ${t('Unstable connection')}`,
+	`👏 ${t('Well played')}`,
+	`🙏 ${t('Thanks')}`,
+	`😅 ${t('Sorry')}`,
+	`😂 ${t('Haha')}`,
 ];
 const REPLY = 255;
 

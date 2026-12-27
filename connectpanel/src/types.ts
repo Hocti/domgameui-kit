@@ -15,6 +15,8 @@ export interface DetailsPort {
 	save(details: ConnectionDetails): string;
 	/** Whether a relay answers and takes these credentials. */
 	testTurn(turn: TurnSettings): Promise<boolean>;
+	diagnostics?(details: ConnectionDetails, active: () => boolean): Promise<void>;
+	title?: string;
 }
 
 export type InviteToSend = {

@@ -13,6 +13,7 @@ export class DetailsPanel extends ConnectPanelBase {
 
 	private initial: ConnectionDetails | null = null;
 	private testing = false;
+	private diagnosing = false;
 	private status: { text: string; tone: 'good' | 'bad' | '' } = { text: '', tone: '' };
 
 	connectedCallback(): void {
@@ -54,6 +55,18 @@ export class DetailsPanel extends ConnectPanelBase {
 		else this.say(t('The TURN server did not answer, or refused this username and password.'), 'bad');
 	};
 
+	private async diagnose(): Promise<void> {
+		if (this.diagnosing || !this.port.diagnostics) return;
+		this.diagnosing = true;
+		this.requestUpdate();
+		try {
+			await this.port.diagnostics(this.entered(), () => this.isConnected);
+		} finally {
+			this.diagnosing = false;
+			this.requestUpdate();
+		}
+	}
+
 	render() {
 		const t = this.t;
 		const { server, turn } = this.initial!;
@@ -66,7 +79,7 @@ export class DetailsPanel extends ConnectPanelBase {
 				maxlength="200"
 				?password=${password}
 			></cp-field>`;
-		return html`<div class="cp-title">${t('Connection details')}</div>
+		return html`<div class="cp-title">${this.port.title ?? t('Connection details')}</div>
 			<cp-list>
 				${
 					server === undefined
@@ -82,6 +95,16 @@ export class DetailsPanel extends ConnectPanelBase {
 				${turnField('turn-username', t('Username'), turn.username)}
 				${turnField('turn-credential', t('Password'), turn.credential, '', true)}
 				<div class="cp-status ${this.status.tone}">${this.status.text}</div>
+				${
+					this.port.diagnostics
+						? html`<cp-btn
+								name="diagnostics"
+								?lock=${this.diagnosing}
+								@callback=${() => void this.diagnose()}
+								>${this.diagnosing ? t('Testing…') : t('Diagnostics')}</cp-btn
+							>`
+						: ''
+				}
 				<cp-row .loopCursor=${false}>
 					<cp-btn name="test" ?lock=${this.testing} @callback=${() => void this.test()}
 						>${t('Test TURN')}</cp-btn
