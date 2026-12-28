@@ -209,9 +209,9 @@ export class RoomPanel extends DguPanel {
 							: html`<rp-btn
 									name="save-host"
 									@callback=${() => {
-							this.port.toggleSavedHost?.(m.id);
-							this.requestUpdate();
-						}}
+										this.port.toggleSavedHost?.(m.id);
+										this.requestUpdate();
+									}}
 									>${saved ? t('Unsave room') : t('Save room')}</rp-btn
 								>`
 					}
@@ -573,7 +573,11 @@ export class RoomPanel extends DguPanel {
 								: ''
 						}
 						<rp-btn .label=${t('Back')} @callback=${() => void this.close()}></rp-btn>
-						<rp-btn data-danger .label=${t('Leave the room')} @callback=${() => this.leave()}></rp-btn>
+						<rp-btn
+							data-danger
+							.label=${host ? t('Close the room') : t('Leave the room')}
+							@callback=${() => this.leave()}
+						></rp-btn>
 					</rp-row>
 				</rp-list>
 			</div>

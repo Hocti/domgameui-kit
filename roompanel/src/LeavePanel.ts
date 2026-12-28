@@ -113,7 +113,9 @@ export class LeavePanel extends DguPanel {
 
 	render() {
 		const t = this.t;
-		return html`<div class="rp-head"><span class="rp-title">${t('Leave the room?')}</span></div>
+		return html`<div class="rp-head">
+				<span class="rp-title">${this.port.isHost() ? t('Close the room?') : t('Leave the room?')}</span>
+			</div>
 			${
 				this.handing
 					? html`<div class="rp-busy">${t('Handing the room to {{who}}…', { who: this.handing.name })}</div>`

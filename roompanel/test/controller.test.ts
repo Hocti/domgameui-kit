@@ -224,12 +224,32 @@ describe('the info gesture', () => {
 		let free = false;
 		c.dispose();
 		c = initRoomPanel({ room: fakePort(), holdFrames: HOLD, tabKey: () => free });
-		const tab = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', cancelable: true }));
+		const tab = () => {
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', cancelable: true }));
+			window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Tab', cancelable: true }));
+		};
 		tab();
 		expect(c.isOpen).toBe(false);
 		free = true;
 		tab();
 		expect(c.isOpen).toBe(true);
+	});
+
+	it('shows the player list while Tab is held and closes it on release', async () => {
+		c.dispose();
+		c = initRoomPanel({ room: fakePort(), tabKey: () => true });
+		vi.useFakeTimers();
+		try {
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', cancelable: true }));
+			expect(c.isOpen).toBe(false);
+			await vi.advanceTimersByTimeAsync(250);
+			expect(c.isOpen).toBe(true);
+			window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Tab', cancelable: true }));
+			await vi.advanceTimersByTimeAsync(0);
+			expect(c.isOpen).toBe(false);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('takes one driver while it is open and gives the match its input mode back', async () => {

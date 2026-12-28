@@ -47,6 +47,7 @@ export class RoomPanelController {
 	private readonly holdFrames: number;
 	private readonly offChange: () => void;
 
+	private tabDown?: { timer: number; held: boolean };
 	private readonly tabKey: (() => boolean) | undefined;
 	private readonly toasts = new Toasts();
 
@@ -93,7 +94,11 @@ export class RoomPanelController {
 			};
 		}
 		this.tabKey = opts.tabKey;
-		if (this.tabKey) window.addEventListener('keydown', this.onKey);
+		if (this.tabKey) {
+			window.addEventListener('keydown', this.onKey);
+			window.addEventListener('keyup', this.onKeyUp);
+			window.addEventListener('blur', this.cancelTab);
+		}
 		this.offChange = this.port.onChange(() => this.sync());
 		this.sync();
 	}
@@ -238,6 +243,9 @@ export class RoomPanelController {
 		window.removeEventListener('blur', this.release);
 		this.offChange();
 		window.removeEventListener('keydown', this.onKey);
+		window.removeEventListener('keyup', this.onKeyUp);
+		window.removeEventListener('blur', this.cancelTab);
+		this.cancelTab();
 		this.close();
 		if (this.leaving) void this.leaving.close();
 		this.toasts.dispose();
@@ -273,10 +281,35 @@ export class RoomPanelController {
 	}
 
 	private onKey = (e: KeyboardEvent): void => {
-		if (e.key !== 'Tab' || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
-		if (!this.port.inRoom() || !this.tabKey?.() || isTyping(e.target)) return;
+		if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey) return;
+		if (this.tabDown) {
+			e.preventDefault();
+			return;
+		}
+		if (e.repeat || !this.port.inRoom() || !this.tabKey?.() || isTyping(e.target)) return;
 		e.preventDefault();
-		this.toggle();
+		const press = { timer: 0, held: false };
+		this.tabDown = press;
+		press.timer = window.setTimeout(() => {
+			press.held = true;
+			this.open();
+		}, 250);
+	};
+
+	private cancelTab = (): void => {
+		const press = this.tabDown;
+		this.tabDown = undefined;
+		if (!press) return;
+		window.clearTimeout(press.timer);
+		if (press.held) this.close();
+	};
+
+	private onKeyUp = (e: KeyboardEvent): void => {
+		if (e.key !== 'Tab' || !this.tabDown) return;
+		e.preventDefault();
+		const held = this.tabDown.held;
+		this.cancelTab();
+		if (!held && this.port.inRoom()) this.toggle();
 	};
 
 	/**

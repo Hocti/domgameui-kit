@@ -32,6 +32,8 @@ The in-game room panel — roster, ping, TURN mark, host controls, rollback tuni
 1. **`info` is read from the raw system channel, not from `captureInput`.** A UI tap is raised on
    the frame the key goes *down*, so a tap-driven implementation flashes the panel open at the
    start of every hold. Count `ui_pressing`, decide on release. Pinned by `test/controller.test.ts`.
+   Tab toggles on a short press and opens a temporary panel after 250 ms. Keyup and blur close
+   the temporary panel.
 2. **A hold must work without a lock key.** CapsLock cannot be held on macOS; controlwrap's
    `KEYBOARD_HARDCODE_UI_ALIAS` is why `` ` `` exists. Never build a gesture on a *held* primary.
 3. **Hide what cannot work; lock what could.** `RoomPowers` false → the control is not drawn.
