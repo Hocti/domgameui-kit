@@ -235,6 +235,36 @@ describe('the info gesture', () => {
 		expect(c.isOpen).toBe(true);
 	});
 
+	it('gives a non-primary pad the same tap and hold gesture as Tab when enabled', async () => {
+		c.dispose();
+		c = initRoomPanel({ room: fakePort(), tabKey: () => true, infoShowsPanel: true, voice: silentTransport });
+		vi.useFakeTimers();
+		try {
+			const pad = (down: boolean) => c.frame({ player: { 101: { ui_pressing: down ? ['info'] : [] } } });
+			const tab = (down: boolean) =>
+				window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', { key: 'Tab', cancelable: true }));
+			for (const gesture of [pad, tab]) {
+				gesture(true);
+				expect(c.isOpen).toBe(false);
+				gesture(false);
+				expect(c.isOpen).toBe(true);
+				gesture(true);
+				gesture(false);
+				expect(c.isOpen).toBe(false);
+				gesture(true);
+				await vi.advanceTimersByTimeAsync(249);
+				expect(c.isOpen).toBe(false);
+				await vi.advanceTimersByTimeAsync(1);
+				expect(c.isOpen).toBe(true);
+				gesture(false);
+				expect(c.isOpen).toBe(false);
+			}
+			expect(c.voice!.micOn).toBe(false);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('shows the player list while Tab is held and closes it on release', async () => {
 		c.dispose();
 		c = initRoomPanel({ room: fakePort(), tabKey: () => true });

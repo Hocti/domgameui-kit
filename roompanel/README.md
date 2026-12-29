@@ -32,7 +32,9 @@ panel.leave();
 `info` **tapped** opens and closes the panel. `info` **held** turns your microphone on and off
 without opening anything — the moment you want that is usually mid-match. On a gamepad `info` is
 Back; on a keyboard it is CapsLock, or `` ` `` where a hold is needed (a lock key cannot be held
-on macOS), and Tab wherever `tabKey` answers true.
+on macOS). When `tabKey` is enabled, a Tab tap toggles the panel and a 250 ms hold keeps it
+open until release. Give `info` the same gesture with `infoShowsPanel: true`; use the panel's
+microphone button for voice in that mode.
 
 **Tab belongs to the panel wherever `tabKey` is used**: keep it from players' own key mappings
 (controlwrap's `reservedKeys: ['Tab']`), or one press does two jobs.
@@ -78,7 +80,7 @@ unless the player explicitly opts in via the game's `defaultMic` profile option.
 `voicePreferencesKey` to save mode, devices, processing, threshold and quiet hours locally.
 Live state, audience and activity are never saved.
 
-Voice settings include toggle, push-to-talk (hold `info`), voice activation and disabled.
+Voice settings include toggle, push-to-talk, voice activation and disabled.
 The local test meter never transmits, and stopping the test leaves the microphone off.
 Use Refresh devices after granting permission. Output selection requires browser support.
 The corner display identifies current speakers, private traffic and the outgoing audience.

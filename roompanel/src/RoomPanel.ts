@@ -50,6 +50,7 @@ export class RoomPanel extends DguPanel {
 	private page = 0;
 	private selected: Element | null = null;
 	t: Translate = id;
+	infoShowsPanel = false;
 	/** Ask whether, and how, to leave the room. */
 	onLeave: () => void = () => {};
 	onAttention?: (id: string) => void;
@@ -394,8 +395,12 @@ export class RoomPanel extends DguPanel {
 			case 'failed':
 				return t('The microphone could not be opened.');
 			default:
-				if (v.mode === 'hold') return t('Hold %info% to speak.');
 				if (v.mode === 'disabled') return t('Microphone disabled');
+				if (this.infoShowsPanel)
+					return v.mode === 'hold'
+						? t('Hold the microphone button to speak.')
+						: t('Select the microphone to turn it on or off.');
+				if (v.mode === 'hold') return t('Hold %info% to speak.');
 				return t('Hold %info% to turn your microphone on and off.');
 		}
 	}
@@ -553,11 +558,11 @@ export class RoomPanel extends DguPanel {
 					}
 					${this.tuningRows()}
 					${
-						host && this.port.manage
+						host && powers.manage !== false && this.port.manage
 							? html`<rp-btn
 									data-wide
 									@callback=${() => {
-										if (this.port.inRoom() && this.port.isHost()) this.port.manage?.();
+										if (this.port.inRoom() && this.port.isHost() && this.port.powers().manage !== false) this.port.manage?.();
 									}}
 									>${t('Manage room')}</rp-btn
 								>`

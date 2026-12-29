@@ -71,6 +71,8 @@ export type RoomPowers = {
 	 * for a game that does not run rollback netcode.
 	 */
 	tuning: boolean;
+	/** Whether host management is currently available. Defaults to true when the port provides it. */
+	manage?: boolean;
 	/** The host's global voice switch. False leaves every voice control out, including the badge. */
 	voice: boolean;
 };
@@ -217,4 +219,6 @@ export type RoomPanelOpts = {
 	 * another job, such as walking the tabs of a settings panel.
 	 */
 	tabKey?: () => boolean;
+	/** Give info the same gesture as Tab: tap to toggle, hold to show the panel until release. */
+	infoShowsPanel?: boolean;
 };

@@ -1,21 +1,7 @@
 import { preferences } from './preferences';
-// One key, two gestures, and the lifetime of everything else in this library.
-//
-// `info` **tapped** opens and closes the panel. `info` **held** turns your microphone on and off
-// without opening anything — because the moment you actually want that is mid-rally, when opening
-// a panel over the match is the last thing you want. Two gestures on one key, rather than a
-// second key nobody would find.
-//
-// That forces the reading to happen here, on the raw system channel, rather than in the panel's
-// own `captureInput`: a UI input arrives as a *tap*, and controlwrap raises a tap on the frame the
-// key goes **down** (`getUITap`), which is before anybody knows whether it is going to be held. So
-// this counts frames of `ui_pressing` itself and decides on release. It also means the gesture
-// works identically with the panel open, closed, or with a match holding every other input —
-// nothing here consults a cursor.
-//
-// The keyboard reaches `info` through CapsLock, or `` ` `` where a hold is needed (macOS cannot
-// hold a lock key — see controlwrap's KEYBOARD_HARDCODE_UI_ALIAS); a gamepad reaches it through
-// Back. None of that is visible from here: this reads one action name.
+// Read held input before UI dispatch so a short press can be distinguished from a hold.
+// The default info hold controls the microphone. Games can opt into the same temporary
+// roster gesture as Tab for info.
 
 import { UIMaster, type DguPanel } from 'domgameui';
 import { ControlWrap, UIInputMode } from 'controlwrap';
@@ -30,6 +16,7 @@ import { VoiceChat } from './voice/VoiceChat';
 
 const INFO = 'info';
 const DEFAULT_HOLD_FRAMES = 24;
+const PANEL_HOLD_MS = 250;
 
 type Pressing = { ui_pressing: readonly string[] };
 
@@ -47,7 +34,10 @@ export class RoomPanelController {
 	private readonly holdFrames: number;
 	private readonly offChange: () => void;
 
-	private tabDown?: { timer: number; held: boolean };
+	private panelKeys = new Set<'tab' | 'info'>();
+	private panelPress?: { timer: number; held: boolean };
+	private readonly infoShowsPanel: boolean;
+	private infoBlocked = false;
 	private readonly tabKey: (() => boolean) | undefined;
 	private readonly toasts = new Toasts();
 
@@ -94,10 +84,11 @@ export class RoomPanelController {
 			};
 		}
 		this.tabKey = opts.tabKey;
+		this.infoShowsPanel = opts.infoShowsPanel ?? false;
+		window.addEventListener('blur', this.blurPanelPress);
 		if (this.tabKey) {
 			window.addEventListener('keydown', this.onKey);
 			window.addEventListener('keyup', this.onKeyUp);
-			window.addEventListener('blur', this.cancelTab);
 		}
 		this.offChange = this.port.onChange(() => this.sync());
 		this.sync();
@@ -117,6 +108,7 @@ export class RoomPanelController {
 	frame(inputs: FrameInputs): void {
 		this.keepMode();
 		if (!this.port.inRoom()) {
+			this.blurPanelPress();
 			// Left the room — with the mic still open, if nothing did this. A microphone that
 			// outlives the room it was for is the one failure of a voice feature nobody forgives.
 			if (this.isOpen) void this.panel?.close();
@@ -138,6 +130,13 @@ export class RoomPanelController {
 		const held = [inputs.system, ...Object.values(inputs.player ?? {})].some((ip) =>
 			ip?.ui_pressing.includes(INFO)
 		);
+		if (this.infoShowsPanel) {
+			if (!held) {
+				this.infoBlocked = false;
+				this.endPanelPress('info');
+			} else if (!this.infoBlocked) this.beginPanelPress('info');
+			return;
+		}
 		if (held) {
 			this.heldFrames++;
 			if (this.heldFrames >= this.holdFrames && !this.holdFired && this.voice) {
@@ -194,6 +193,7 @@ export class RoomPanelController {
 		if (this.voice) panel.voice = this.voice;
 		panel.t = this.t;
 		panel.activity = this.activity;
+		panel.infoShowsPanel = this.infoShowsPanel;
 		if (this.save) panel.save = this.save;
 		panel.onLeave = () => this.leave();
 		const sendAttention = this.sendAttention;
@@ -244,8 +244,8 @@ export class RoomPanelController {
 		this.offChange();
 		window.removeEventListener('keydown', this.onKey);
 		window.removeEventListener('keyup', this.onKeyUp);
-		window.removeEventListener('blur', this.cancelTab);
-		this.cancelTab();
+		window.removeEventListener('blur', this.blurPanelPress);
+		this.cancelPanelPress();
 		this.close();
 		if (this.leaving) void this.leaving.close();
 		this.toasts.dispose();
@@ -280,36 +280,53 @@ export class RoomPanelController {
 		}
 	}
 
-	private onKey = (e: KeyboardEvent): void => {
-		if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey) return;
-		if (this.tabDown) {
-			e.preventDefault();
-			return;
-		}
-		if (e.repeat || !this.port.inRoom() || !this.tabKey?.() || isTyping(e.target)) return;
-		e.preventDefault();
+	private beginPanelPress(key: 'tab' | 'info'): void {
+		this.panelKeys.add(key);
+		if (this.panelPress) return;
 		const press = { timer: 0, held: false };
-		this.tabDown = press;
+		this.panelPress = press;
 		press.timer = window.setTimeout(() => {
 			press.held = true;
 			this.open();
-		}, 250);
-	};
+		}, PANEL_HOLD_MS);
+	}
 
-	private cancelTab = (): void => {
-		const press = this.tabDown;
-		this.tabDown = undefined;
+	private endPanelPress(key: 'tab' | 'info'): void {
+		if (!this.panelKeys.delete(key) || this.panelKeys.size) return;
+		const held = this.panelPress?.held;
+		this.cancelPanelPress();
+		if (held === false && this.port.inRoom()) this.toggle();
+	}
+
+	private cancelPanelPress = (): void => {
+		const press = this.panelPress;
+		this.panelPress = undefined;
+		this.panelKeys.clear();
 		if (!press) return;
 		window.clearTimeout(press.timer);
 		if (press.held) this.close();
 	};
 
-	private onKeyUp = (e: KeyboardEvent): void => {
-		if (e.key !== 'Tab' || !this.tabDown) return;
+	private blurPanelPress = (): void => {
+		this.infoBlocked ||= this.panelKeys.has('info');
+		this.cancelPanelPress();
+	};
+
+	private onKey = (e: KeyboardEvent): void => {
+		if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey) return;
+		if (this.panelKeys.has('tab')) {
+			e.preventDefault();
+			return;
+		}
+		if (e.repeat || !this.port.inRoom() || !this.tabKey?.() || isTyping(e.target)) return;
 		e.preventDefault();
-		const held = this.tabDown.held;
-		this.cancelTab();
-		if (!held && this.port.inRoom()) this.toggle();
+		this.beginPanelPress('tab');
+	};
+
+	private onKeyUp = (e: KeyboardEvent): void => {
+		if (e.key !== 'Tab' || !this.panelKeys.has('tab')) return;
+		e.preventDefault();
+		this.endPanelPress('tab');
 	};
 
 	/**
