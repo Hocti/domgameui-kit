@@ -80,22 +80,23 @@ export class DetailsPanel extends ConnectPanelBase {
 				?password=${password}
 			></cp-field>`;
 		return html`<div class="cp-title">${this.port.title ?? t('Connection details')}</div>
-			<cp-list>
-				${
+			<cp-scroll
+				><cp-list>
+					${
 					server === undefined
 						? ''
 						: html`<div class="cp-step">${t('Room list server')}</div>
 								${turnField('server', t('Server'), server)}`
 				}
-				<div class="cp-step">${t('TURN server')}</div>
-				<div class="cp-note">
-					${t('Only needed when a room cannot be reached directly. It passes the game along between you. One of you having it is enough.')}
-				</div>
-				${turnField('turn-url', t('Address'), turn.url, 'turn:example.com:3478')}
-				${turnField('turn-username', t('Username'), turn.username)}
-				${turnField('turn-credential', t('Password'), turn.credential, '', true)}
-				<div class="cp-status ${this.status.tone}">${this.status.text}</div>
-				${
+					<div class="cp-step">${t('TURN server')}</div>
+					<div class="cp-note">
+						${t('Only needed when a room cannot be reached directly. It passes the game along between you. One of you having it is enough.')}
+					</div>
+					${turnField('turn-url', t('Address'), turn.url, 'turn:example.com:3478')}
+					${turnField('turn-username', t('Username'), turn.username)}
+					${turnField('turn-credential', t('Password'), turn.credential, '', true)}
+					<div class="cp-status ${this.status.tone}">${this.status.text}</div>
+					${
 					this.port.diagnostics
 						? html`<cp-btn
 								name="diagnostics"
@@ -105,14 +106,13 @@ export class DetailsPanel extends ConnectPanelBase {
 							>`
 						: ''
 				}
-				<cp-row .loopCursor=${false}>
-					<cp-btn name="test" ?lock=${this.testing} @callback=${() => void this.test()}
-						>${t('Test TURN')}</cp-btn
-					>
-					<cp-btn name="save" @callback=${this.save}>${t('Save')}</cp-btn>
-					<cp-btn name="cancel" @callback=${() => void this.close()}>${t('Cancel')}</cp-btn>
-				</cp-row>
-			</cp-list>`;
+				</cp-list></cp-scroll
+			>
+			<cp-row class="cp-footer" .loopCursor=${false}>
+				<cp-btn name="test" ?lock=${this.testing} @callback=${() => void this.test()}>${t('Test TURN')}</cp-btn>
+				<cp-btn name="save" @callback=${this.save}>${t('Save')}</cp-btn>
+				<cp-btn name="cancel" @callback=${() => void this.close()}>${t('Cancel')}</cp-btn>
+			</cp-row>`;
 	}
 }
 register(DetailsPanel);

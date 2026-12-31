@@ -13,6 +13,7 @@ import {
 	DguButton,
 	DguCheckBox,
 	DguRangeSlider,
+	DguScrollContainer,
 	DguListContainer,
 	DguHoriContainer,
 	UIMaster,
@@ -39,6 +40,14 @@ export class RpList extends DguListContainer {
 	}
 }
 register(RpList);
+
+export class RpScroll extends DguScrollContainer {
+	static readonly tag = 'rp-scroll';
+	render() {
+		return html`<div class="dgu-scroll-wrapper">${this.content}</div>`;
+	}
+}
+register(RpScroll);
 
 export class RpBtn extends DguButton {
 	static readonly tag: string = 'rp-btn';

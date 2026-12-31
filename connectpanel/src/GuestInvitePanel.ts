@@ -69,29 +69,33 @@ export class GuestInvitePanel extends PastePanelBase {
 
 	private renderAsk() {
 		const t = this.t;
-		return html`<cp-list>
-			<div class="cp-step">${t('Copy the invite link or code, then paste it here')}</div>
-			${this.renderPaste(t('Paste and go on'))} ${this.renderStatus()}
-			<cp-btn name="cancel" @callback=${() => void this.close()}>${t('Cancel')}</cp-btn>
-		</cp-list>`;
+		return html`<cp-scroll
+				><cp-list>
+					<div class="cp-step">${t('Copy the invite link or code, then paste it here')}</div>
+					${this.renderPaste(t('Paste and go on'))} ${this.renderStatus()}
+				</cp-list></cp-scroll
+			>
+			<cp-btn class="cp-footer" name="cancel" @callback=${() => void this.close()}>${t('Cancel')}</cp-btn>`;
 	}
 
 	private renderReply({ code, hostName }: { code: string; hostName: string }) {
 		const t = this.t;
-		return html`<cp-list>
-			<div class="cp-step"><b>1</b>${t('Send this reply code back to {{who}}', { who: hostName })}</div>
-			<div class="cp-code">${code}</div>
-			<cp-row .loopCursor=${false}>
-				<cp-btn name="copy" @callback=${() => void this.copy(code)}>${t('Copy reply code')}</cp-btn>
-				${shareButton(t('Share'), code)}
-			</cp-row>
-			${this.renderStatus()}
-			<div class="cp-step"><b>2</b>${t('Wait here. You go in as soon as they paste it.')}</div>
-			<div class="cp-note">
-				${t('Keep this page open. If nothing happens 30 seconds after they paste it, your networks block a direct connection: set a TURN server in Connection details, then ask for a new invite.')}
-			</div>
-			<cp-btn name="cancel" @callback=${() => void this.close()}>${t('Cancel')}</cp-btn>
-		</cp-list>`;
+		return html`<cp-scroll
+				><cp-list>
+					<div class="cp-step"><b>1</b>${t('Send this reply code back to {{who}}', { who: hostName })}</div>
+					<div class="cp-code">${code}</div>
+					<cp-row .loopCursor=${false}>
+						<cp-btn name="copy" @callback=${() => void this.copy(code)}>${t('Copy reply code')}</cp-btn>
+						${shareButton(t('Share'), code)}
+					</cp-row>
+					${this.renderStatus()}
+					<div class="cp-step"><b>2</b>${t('Wait here. You go in as soon as they paste it.')}</div>
+					<div class="cp-note">
+						${t('Keep this page open. If nothing happens 30 seconds after they paste it, your networks block a direct connection: set a TURN server in Connection details, then ask for a new invite.')}
+					</div>
+				</cp-list></cp-scroll
+			>
+			<cp-btn class="cp-footer" name="cancel" @callback=${() => void this.close()}>${t('Cancel')}</cp-btn>`;
 	}
 
 	render() {

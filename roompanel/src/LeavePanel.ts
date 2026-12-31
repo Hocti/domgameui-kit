@@ -94,25 +94,25 @@ export class LeavePanel extends DguPanel {
 		const powers = this.port.powers();
 		const hand = host && others.length > 0 && powers.transferHost;
 		const note = host && others.length > 0 && !hand ? powers.transferHostNote : '';
-		const go = !host ? t('Leave') : others.length ? t('Close the room for everyone') : t('Close the room');
 		return html`${
-				hand
-					? html`<div class="rp-note">${t('Hand the room to somebody and leave:')}</div>
-							${repeat(
+			hand
+				? html`<div class="rp-note">${t('Hand the room to somebody and leave:')}</div>
+						${repeat(
 								others,
 								(m) => m.id,
 								(m) => this.successor(m)
 							)}
-							<div class="rp-sep"></div>`
-					: ''
-			}
-			${note ? html`<div class="rp-note">${note}</div>` : ''}
-			<rp-btn data-wide data-danger .label=${go} @callback=${() => void this.leave()}></rp-btn>
-			<rp-btn data-wide .label=${t('Stay')} @callback=${() => void this.close()}></rp-btn>`;
+						<div class="rp-sep"></div>`
+				: ''
+		}
+		${note ? html`<div class="rp-note">${note}</div>` : ''}`;
 	}
 
 	render() {
 		const t = this.t;
+		const host = this.port.isHost();
+		const others = this.port.members().some((m) => !m.isSelf);
+		const go = !host ? t('Leave') : others ? t('Close the room for everyone') : t('Close the room');
 		return html`<div class="rp-head">
 				<span class="rp-title">${this.port.isHost() ? t('Close the room?') : t('Leave the room?')}</span>
 			</div>
@@ -122,7 +122,11 @@ export class LeavePanel extends DguPanel {
 					: ''
 			}
 			${this.problem ? html`<div class="rp-problem">${this.problem}</div>` : ''}
-			<div class="rp-body" ?hidden=${!!this.handing}><rp-list>${this.choices()}</rp-list></div>`;
+			<rp-scroll class="rp-body" ?hidden=${!!this.handing}><rp-list>${this.choices()}</rp-list></rp-scroll>
+			<rp-list class="rp-footer" ?hidden=${!!this.handing}
+				><rp-btn data-wide data-danger .label=${go} @callback=${() => void this.leave()}></rp-btn>
+				<rp-btn data-wide .label=${t('Stay')} @callback=${() => void this.close()}></rp-btn
+			></rp-list>`;
 	}
 }
 register(LeavePanel);

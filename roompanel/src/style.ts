@@ -48,9 +48,11 @@ rp-leave .rp-problem{color:var(--rp-danger); line-height:1.5}
 :is(rp-panel,rp-leave) .rp-note{color:var(--rp-dim); font-size:.8rem; line-height:1.5}
 rp-panel .rp-legend{display:flex; flex-wrap:wrap; gap:.2rem 1.2rem; color:var(--rp-dim); font-size:.8rem}
 :is(rp-panel,rp-leave) .rp-sep{height:1px; background:var(--rp-row-border); margin:.25rem 0}
-[hidden]:is(.rp-body){display:none!important}
-:is(rp-panel,rp-leave) .rp-body{display:flex; flex-direction:column; gap:.4rem; overflow-y:auto; min-height:0}
+[hidden]:is(.rp-body,.rp-footer){display:none!important}
+:is(rp-panel,rp-leave) .rp-body{display:flex!important; flex-direction:column; min-height:0}
+.rp-body > .dgu-scroll-wrapper{overflow-y:auto; min-height:0; padding:.15rem}
 
+.rp-footer{flex:none; flex-wrap:wrap}
 rp-list{flex-direction:column; gap:.4rem}
 rp-row{
 	align-items:center; gap:.5rem; padding:.4rem .6rem;
@@ -69,7 +71,7 @@ rp-row[data-away] .rp-who{opacity:.45}
 @media (max-width: 520px){rp-row[data-key]{flex-wrap:wrap} rp-row[data-key] .rp-who{flex-basis:65%}}
 @media (max-width: 980px),(max-height:530px){
  rp-panel{box-sizing:border-box;width:94%;padding:1rem}
- rp-panel .rp-body,rp-panel .rp-head,rp-panel .rp-note{zoom:clamp(1,calc(1240px / 100vw),3)}
+ rp-panel .rp-body,rp-panel .rp-head,rp-panel .rp-note,rp-panel .rp-footer{zoom:clamp(1,calc(1240px / 100vw),3)}
  rp-list{min-width:0;overflow-wrap:anywhere}
  rp-row[data-key] .rp-who{flex-basis:65%}
 }

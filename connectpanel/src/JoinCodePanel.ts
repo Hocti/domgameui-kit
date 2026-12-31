@@ -52,11 +52,13 @@ export class JoinCodePanel extends PastePanelBase {
 	render() {
 		const t = this.t;
 		return html`<div class="cp-title">${t('Join by room code')}</div>
-			<cp-list>
-				<div class="cp-step">${t('Copy the room code or the invite link, then paste it here')}</div>
-				${this.renderPaste(t('Paste and join'))} ${this.renderStatus()}
-				<cp-btn name="cancel" @callback=${() => void this.close()}>${t('Cancel')}</cp-btn>
-			</cp-list>`;
+			<cp-scroll
+				><cp-list>
+					<div class="cp-step">${t('Copy the room code or the invite link, then paste it here')}</div>
+					${this.renderPaste(t('Paste and join'))} ${this.renderStatus()}
+				</cp-list></cp-scroll
+			>
+			<cp-btn class="cp-footer" name="cancel" @callback=${() => void this.close()}>${t('Cancel')}</cp-btn>`;
 	}
 }
 register(JoinCodePanel);

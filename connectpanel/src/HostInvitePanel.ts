@@ -84,8 +84,9 @@ export class HostInvitePanel extends PastePanelBase {
 	private renderInvite(invite: InviteToSend) {
 		const t = this.t;
 		const { link, code } = invite;
-		return html`<div class="cp-columns">
-			${
+		return html`<cp-scroll
+				><div class="cp-columns">
+					${
 				link
 					? html`<div class="cp-qr">
 							${qrCode(link)}
@@ -93,26 +94,33 @@ export class HostInvitePanel extends PastePanelBase {
 						</div>`
 					: ''
 			}
-			<cp-list>
-				<div class="cp-step"><b>1</b>${t('Send this to one friend')}</div>
-				<div class="cp-code">${link ?? code}</div>
-				<cp-row .loopCursor=${false}>
-					${
+					<cp-list>
+						<div class="cp-step"><b>1</b>${t('Send this to one friend')}</div>
+						<div class="cp-code">${link ?? code}</div>
+						<cp-row .loopCursor=${false}>
+							${
 						link
 							? html`<cp-btn name="copy-link" @callback=${() => void this.copy(link)}
 									>${t('Copy link')}</cp-btn
 								>`
 							: ''
 					}
-					<cp-btn name="copy-code" @callback=${() => void this.copy(code)}>${t('Copy code')}</cp-btn>
-					${shareButton(t('Share'), link ?? code)}
-				</cp-row>
-				<div class="cp-step"><b>2</b>${t('Copy the reply code they send back, then paste it here')}</div>
-				${this.renderPaste(t('Paste and connect'))} ${this.renderStatus()}
-				<div class="cp-note">${t('One invite is for one friend. Keep the game open until they are in.')}</div>
-				<cp-btn name="close" @callback=${() => void this.close()}>${t('Back to the room')}</cp-btn>
-			</cp-list>
-		</div>`;
+							<cp-btn name="copy-code" @callback=${() => void this.copy(code)}>${t('Copy code')}</cp-btn>
+							${shareButton(t('Share'), link ?? code)}
+						</cp-row>
+						<div class="cp-step">
+							<b>2</b>${t('Copy the reply code they send back, then paste it here')}
+						</div>
+						${this.renderPaste(t('Paste and connect'))} ${this.renderStatus()}
+						<div class="cp-note">
+							${t('One invite is for one friend. Keep the game open until they are in.')}
+						</div>
+					</cp-list>
+				</div></cp-scroll
+			>
+			<cp-btn class="cp-footer" name="close" @callback=${() => void this.close()}
+				>${t('Back to the room')}</cp-btn
+			>`;
 	}
 
 	render() {

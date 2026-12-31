@@ -1,4 +1,12 @@
-import { DguButton, DguHoriContainer, DguListContainer, DguTextField, register, html } from 'domgameui';
+import {
+	DguButton,
+	DguHoriContainer,
+	DguListContainer,
+	DguScrollContainer,
+	DguTextField,
+	register,
+	html,
+} from 'domgameui';
 
 export class CpList extends DguListContainer {
 	static readonly tag = 'cp-list';
@@ -7,6 +15,14 @@ export class CpList extends DguListContainer {
 	}
 }
 register(CpList);
+
+export class CpScroll extends DguScrollContainer {
+	static readonly tag = 'cp-scroll';
+	render() {
+		return html`<div class="dgu-scroll-wrapper">${this.content}</div>`;
+	}
+}
+register(CpScroll);
 
 export class CpRow extends DguHoriContainer {
 	static readonly tag = 'cp-row';

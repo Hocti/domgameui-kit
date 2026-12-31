@@ -528,7 +528,7 @@ export class RoomPanel extends DguPanel {
 				>
 				${this.voice ? html`<span>${this.voice.micOn ? MIC_ON : MIC_OFF}</span>` : ''}
 			</div>
-			<div class="rp-body">
+			<rp-scroll class="rp-body">
 				<rp-list>
 					${repeat(
 						members,
@@ -562,14 +562,21 @@ export class RoomPanel extends DguPanel {
 							? html`<rp-btn
 									data-wide
 									@callback=${() => {
-										if (this.port.inRoom() && this.port.isHost() && this.port.powers().manage !== false) this.port.manage?.();
+										if (
+											this.port.inRoom() &&
+											this.port.isHost() &&
+											this.port.powers().manage !== false
+										)
+											this.port.manage?.();
 									}}
 									>${t('Manage room')}</rp-btn
 								>`
 							: ''
 					}
-					<rp-row>
-						${
+				</rp-list>
+			</rp-scroll>
+			<rp-row class="rp-footer">
+				${
 							host && powers.invite
 								? html`<rp-btn
 										.label=${t('Invite friends')}
@@ -577,15 +584,13 @@ export class RoomPanel extends DguPanel {
 									></rp-btn>`
 								: ''
 						}
-						<rp-btn .label=${t('Back')} @callback=${() => void this.close()}></rp-btn>
-						<rp-btn
-							data-danger
-							.label=${host ? t('Close the room') : t('Leave the room')}
-							@callback=${() => this.leave()}
-						></rp-btn>
-					</rp-row>
-				</rp-list>
-			</div>
+				<rp-btn .label=${t('Back')} @callback=${() => void this.close()}></rp-btn>
+				<rp-btn
+					data-danger
+					.label=${host ? t('Close the room') : t('Leave the room')}
+					@callback=${() => this.leave()}
+				></rp-btn>
+			</rp-row>
 			${note ? html`<div class="rp-note">${renderKeyText(note, hintGlyphCtx())}</div>` : ''}`;
 	}
 }

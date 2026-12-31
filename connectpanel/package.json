@@ -1,6 +1,6 @@
 {
 	"name": "connectpanel",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "Connection panels for domgameui: connection details (signalling server, TURN relay) and manual WebRTC invites by link, QR code or text",
 	"type": "module",
 	"module": "./dist/connectpanel.mjs",
